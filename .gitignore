@@ -1,0 +1,14 @@
+# Builds e arquivos temporários do Studio
+*.rbxl
+*.rbxlx
+*.rbxl.lock
+*.rbxlx.lock
+*.rbxlx.autosave
+*.rbxl.autosave
+
+# Rojo e ferramentas locais
+sourcemap.json
+*.log
+.cache/
+build/
+logs/
