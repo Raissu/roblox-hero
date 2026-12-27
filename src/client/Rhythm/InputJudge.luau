@@ -19,32 +19,19 @@ local InputJudge = {}
 
 function InputJudge.new(
 	entries: { Engine.Occurrence },
-	duration: number,
 	getTime: () -> number?,
 	offsets: Types.OffsetSettings,
-	feedback: (Types.HitJudgement, Types.ScoreSnapshot, number?) -> (),
-	highlight: (number, boolean) -> ()
+	feedback: (Types.HitJudgement, number?) -> (),
+	highlight: (number, boolean) -> (),
+	report: (number, Types.HitJudgement | "Release", number) -> ()
 )
 	local cleanup = Cleanup.new()
 	local down: { [number]: Enum.KeyCode } = {}
-	local score: Types.ScoreSnapshot = { points = 0, combo = 0, multiplier = 1 }
 	local started = false
-
-	local function result(judgement: Types.HitJudgement, errorMs: number?)
-		if judgement == "Miss" then
-			score.combo = 0
-			score.multiplier = 1
-		else
-			score.combo += 1
-			score.multiplier = math.min(1 + math.floor(score.combo / Config.ComboStep), Config.MaxMultiplier)
-			score.points += (if judgement == "Perfect" then 100 else 50) * score.multiplier
-		end
-		feedback(judgement, score, errorMs)
-	end
 
 	local function consume(entry: Engine.Occurrence)
 		entry.holding = false
-		entry.time += duration
+		entry.time = math.huge
 	end
 
 	local function reset()
@@ -57,9 +44,6 @@ function InputJudge.new(
 			entry.holding = false
 			entry.time = entry.note.time
 		end
-		score.combo = 0
-		score.points = 0
-		score.multiplier = 1
 	end
 
 	local function advance(clock: number): number
@@ -68,19 +52,19 @@ function InputJudge.new(
 		if not started then
 			for _, entry in entries do
 				local elapsed = now - entry.note.time - Config.GoodMs / 1000
-				entry.time = entry.note.time + math.max(0, math.ceil(elapsed / duration)) * duration
+				entry.time = if elapsed > 0 then math.huge else entry.note.time
 			end
 			started = true
 		end
 		for _, entry in entries do
 			if entry.holding then
 				if now >= entry.time + entry.note.duration then
+					report(entry.index, "Release", now)
 					consume(entry)
 				end
 			elseif now > entry.time + Config.GoodMs / 1000 then
-				result("Miss", nil)
-				-- Após uma suspensão longa, descarte ciclos completos em uma operação.
-				entry.time += math.ceil((now - entry.time - Config.GoodMs / 1000) / duration) * duration
+				feedback("Miss", nil)
+				entry.time = math.huge
 			end
 		end
 		return now
@@ -99,11 +83,13 @@ function InputJudge.new(
 			end
 		end
 		if not closest or now < closest.time - Config.GoodMs / 1000 then
-			result("Miss", nil)
+			report(0, "Miss", now)
+			feedback("Miss", nil)
 			return
 		end
 		local perfect = now >= closest.time - Config.PerfectMs / 1000 and now <= closest.time + Config.PerfectMs / 1000
-		result(if perfect then "Perfect" else "Good", (now - closest.time) * 1000)
+		report(closest.index, if perfect then "Perfect" else "Good", now)
+		feedback(if perfect then "Perfect" else "Good", (now - closest.time) * 1000)
 		if closest.note.duration > 0 then
 			closest.holding = true
 		else
@@ -121,8 +107,9 @@ function InputJudge.new(
 		local now = advance(clock)
 		for _, entry in entries do
 			if entry.holding and entry.note.lane == lane then
+				report(entry.index, "Release", now)
 				if now < entry.time + entry.note.duration - Config.ReleaseGraceMs / 1000 then
-					result("Miss", nil)
+					feedback("Miss", nil)
 				end
 				consume(entry)
 			end
