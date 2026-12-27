@@ -3,7 +3,7 @@
 local TweenService = game:GetService("TweenService")
 local Shared = game:GetService("ReplicatedStorage").Shared
 local Config = require(Shared.Config.ShowConfig)
-local Catalog = require(Shared.Songs.Catalog)
+local Catalog = require(Shared.SongCatalog)
 local Stage = require(script.Parent.StageService)
 local SoundTechService = {}
 

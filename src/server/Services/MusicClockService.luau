@@ -3,7 +3,7 @@
 local HttpService = game:GetService("HttpService")
 local Shared = game:GetService("ReplicatedStorage").Shared
 local Types = require(Shared.Types.LobbyTypes)
-local Catalog = require(Shared.Songs.Catalog)
+local Catalog = require(Shared.SongCatalog)
 local MusicClockService = {}
 
 function MusicClockService.start(song: string): Types.Clock

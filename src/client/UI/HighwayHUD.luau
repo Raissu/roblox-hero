@@ -5,7 +5,7 @@ local Shared = game:GetService("ReplicatedStorage").Shared
 local Cleanup = require(Shared.Util.Cleanup)
 local Lobby = require(Shared.Types.LobbyTypes)
 local Types = require(Shared.Types.RhythmTypes)
-local Catalog = require(Shared.Songs.Catalog)
+local Catalog = require(Shared.SongCatalog)
 local Config = require(Shared.Config.RhythmConfig)
 local Engine = require(script.Parent.Parent.Rhythm.NoteTrackEngine)
 local T = require(script.Parent.DesignTokens)
@@ -74,7 +74,7 @@ local function calibration(panel: Frame, cleanup: Cleanup.Cleanup, offsets: Type
 	row(148, "VISUAL", "visualOffsetMs")
 end
 
-function HighwayHUD.new(entries: { Engine.Occurrence }, offsets: Types.OffsetSettings, instrument: string, trackId: string, practice: boolean)
+function HighwayHUD.new(entries: { Engine.Occurrence }, offsets: Types.OffsetSettings, instrument: string, trackId: string, difficulty: Types.Difficulty, practice: boolean)
 	local cleanup = Cleanup.new()
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "HighwayHUD"
@@ -127,7 +127,7 @@ function HighwayHUD.new(entries: { Engine.Occurrence }, offsets: Types.OffsetSet
 	end
 	label(canvas, string.upper(Lobby.Labels[instrument]), 756, 88, 230, 38, 29, T.Ivory, T.Display)
 	local song = Catalog.ById[trackId]
-	label(canvas, song.title .. "  /  " .. tostring(math.floor(song.durationSeconds)) .. " s", 758, 130, 240, 25, 16, T.Muted, T.Digits)
+	label(canvas, string.upper(difficulty) .. "  /  " .. song.title, 758, 130, 240, 25, 16, T.Muted, T.Digits)
 	local band = label(canvas, "BANDA   /   0", 756, 567, 242, 32, 15, T.Ivory, T.Label)
 
 	local highway = frame(canvas, "Highway", 280, 40, 440, height, T.Steel)

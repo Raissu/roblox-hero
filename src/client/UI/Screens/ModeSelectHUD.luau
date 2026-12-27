@@ -3,7 +3,7 @@
 local T = require(script.Parent.Parent.DesignTokens)
 local UI = require(script.Parent.Parent.Surface)
 local Shared = game:GetService("ReplicatedStorage").Shared
-local Catalog = require(Shared.Songs.Catalog)
+local Catalog = require(Shared.SongCatalog)
 local Types = require(Shared.Types.LobbyTypes)
 local ModeSelectHUD = {}
 

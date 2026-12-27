@@ -69,6 +69,7 @@ function GarageService.new()
 			room.scoring.Retire(player)
 		end
 		room.members[player] = nil
+		room.levels[player] = nil
 		room.votes[player] = nil
 		if room.host == player then
 			room.host = next(room.members)
