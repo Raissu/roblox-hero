@@ -25,10 +25,17 @@ function StemMixer.new(track: AudioTypes.TrackConfig, instrument: Stem)
 	root.Parent = SoundService
 	cleanup:Add(root)
 
+	local assets: { [Stem]: string } = {
+		Guitar = track.stems.Guitar,
+		Bass = track.stems.Bass,
+		Drums = track.stems.Drums,
+		Vocals = track.stems.Vocals,
+		Backing = track.stems.Backing,
+	}
 	for _, stem in stems do
 		local player = Instance.new("AudioPlayer")
 		player.Name = stem
-		player.Asset = track.stems[stem]
+		player.Asset = assets[stem]
 		player.Volume = 1 / #stems
 		player.Parent = root
 		table.insert(players, player)
@@ -77,7 +84,10 @@ function StemMixer.new(track: AudioTypes.TrackConfig, instrument: Stem)
 		end
 	end
 
-	function mixer.SetMiss(stem: Stem, active: boolean)
+	function mixer.SetStemMissed(stem: Stem, active: boolean)
+		if (missed[stem] == true) == active then
+			return
+		end
 		missed[stem] = if active then true else nil
 		update(stem)
 	end
