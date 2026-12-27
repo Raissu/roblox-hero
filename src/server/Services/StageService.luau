@@ -2,23 +2,24 @@
 
 local Shared = game:GetService("ReplicatedStorage").Shared
 local Types = require(Shared.Types.LobbyTypes)
-local Catalog = require(Shared.Songs.Catalog)
+local Catalog = require(Shared.SongCatalog)
 local Clock = require(script.Parent.MusicClockService)
 local ScoreService = require(script.Parent.ScoreService)
 
 export type Room = {
 	mode: Types.Mode, id: string, name: string, limit: number, code: string?, host: Player?,
+	levels: { [Player]: Types.Difficulty },
 	members: { [Player]: Types.Role }, votes: { [Player]: string },
 	phase: Types.Phase, endsAt: number, song: string,
-	clock: Types.Clock?, scoring: typeof(ScoreService.new({} :: Types.Clock, {}, false))?, board: Types.Board?,
+	clock: Types.Clock?, scoring: typeof(ScoreService.new({} :: Types.Clock, {}, {}, false))?, board: Types.Board?,
 }
 
 local StageService = {}
 
 function StageService.new(mode: Types.Mode, id: string, name: string, limit: number): Room
 	return {
-		mode = mode, id = id, name = name, limit = limit, members = {}, votes = {},
-		song = Catalog.Songs[1].id, phase = "Ready", endsAt = 0,
+		mode = mode, id = id, name = name, limit = limit, levels = {}, members = {}, votes = {},
+		song = if Catalog.Songs[1] then Catalog.Songs[1].id else "", phase = "Ready", endsAt = 0,
 		code = nil, host = nil, scoring = nil, board = nil, clock = nil,
 	}
 end
@@ -42,7 +43,7 @@ function StageService.play(room: Room, song: string)
 	room.clock = clock
 	room.endsAt = clock.start + clock.duration + 0.5
 	room.phase = "Playing"
-	local scoring = ScoreService.new(clock, room.members, room.mode == "Soundcheck")
+	local scoring = ScoreService.new(clock, room.members, room.levels, room.mode == "Soundcheck")
 	room.scoring = scoring
 	room.board = scoring.Snapshot(false)
 end
@@ -56,7 +57,7 @@ function StageService.tally(room: Room): { [string]: number }
 end
 
 function StageService.step(room: Room, now: number): boolean
-	if now < room.endsAt or not next(room.members) then
+	if #Catalog.Songs == 0 or now < room.endsAt or not next(room.members) then
 		return false
 	end
 	if room.phase == "Playing" and room.scoring then
@@ -91,8 +92,11 @@ function StageService.step(room: Room, now: number): boolean
 	return true
 end
 
-function StageService.seat(room: Room, player: Player, role: Types.Role): boolean
+function StageService.seat(room: Room, player: Player, role: Types.Role, level: Types.Difficulty?): boolean
 	if not table.find(Types.Roles, role) or not room.members[player] then
+		return false
+	end
+	if Types.Instrument(role) and (not level or not table.find(Types.Levels, level)) then
 		return false
 	end
 	if role ~= "Audience" then
@@ -108,10 +112,11 @@ function StageService.seat(room: Room, player: Player, role: Types.Role): boolea
 	if room.scoring then
 		if role == "Audience" then
 			room.scoring.Retire(player)
-		elseif Types.Instrument(role) then
-			room.scoring.Join(player, role)
+		elseif level and Types.Instrument(role) then
+			room.scoring.Join(player, role, level)
 		end
 	end
+	room.levels[player] = level
 	room.members[player] = role
 	return true
 end

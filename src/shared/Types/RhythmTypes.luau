@@ -1,5 +1,6 @@
 --!strict
 
+export type Difficulty = "Easy" | "Medium" | "Expert"
 export type Tempo = { read time: number, read beat: number, read period: number }
 
 export type NoteEvent = {

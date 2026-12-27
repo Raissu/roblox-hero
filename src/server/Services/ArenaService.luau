@@ -3,7 +3,7 @@
 local Players = game:GetService("Players")
 local Prompts = game:GetService("ProximityPromptService")
 local Shared = game:GetService("ReplicatedStorage").Shared
-local Catalog = require(Shared.Songs.Catalog)
+local Catalog = require(Shared.SongCatalog)
 local Cleanup = require(Shared.Util.Cleanup)
 local Types = require(Shared.Types.LobbyTypes)
 local Stage = require(script.Parent.StageService)
@@ -20,7 +20,7 @@ local function resolve(name: string, cleanup: Cleanup.Cleanup): Model
 	return model
 end
 
-function ArenaService.new(memberships: { [Player]: Stage.Room }, seat: (Player, Types.Role) -> ())
+function ArenaService.new(memberships: { [Player]: Stage.Room }, seat: (Player, Types.Role, ProximityPrompt) -> ())
 	local cleanup = Cleanup.new()
 	local fallback = not workspace:FindFirstChild("EventArena")
 	local event = resolve("EventArena", cleanup)
@@ -204,28 +204,36 @@ function ArenaService.new(memberships: { [Player]: Stage.Room }, seat: (Player, 
 		end
 	end))
 
-	cleanup:Add(Prompts.PromptTriggered:Connect(function(prompt, player)
+	local function near(prompt: ProximityPrompt, player: Player): boolean
 		local room = memberships[player]
 		local arena = room and rooms[room]
 		local slots = arena and arena:FindFirstChild("StageSlots")
 		local marker = prompt:FindFirstAncestorWhichIsA("BasePart")
 		local character = player.Character
 		if not slots or not marker or marker.Parent ~= slots or not prompt.Enabled or not character then
-			return
+			return false
 		end
 		local humanoid = character:FindFirstChildOfClass("Humanoid")
 		if not humanoid or humanoid.Health <= 0 or not room or room.members[player] ~= "Audience" then
-			return
+			return false
 		end
 		local target = prompt.Parent
 		if not target or not target:IsA("Attachment")
 			or (character:GetPivot().Position - target.WorldPosition).Magnitude > prompt.MaxActivationDistance then
-			return
+			return false
 		end
-		seat(player, marker.Name :: Types.Role)
+		return true
+	end
+
+	cleanup:Add(Prompts.PromptTriggered:Connect(function(prompt, player)
+		local marker = prompt:FindFirstAncestorWhichIsA("BasePart")
+		if marker and near(prompt, player) then
+			seat(player, marker.Name :: Types.Role, prompt)
+		end
 	end))
 
 	return table.freeze({
+		Near = near,
 		Display = display,
 		Place = place,
 		Leave = leave,
@@ -258,5 +266,5 @@ function ArenaService.new(memberships: { [Player]: Stage.Room }, seat: (Player, 
 	})
 end
 
-export type Service = typeof(ArenaService.new({}, function(_player: Player, _role: Types.Role) end))
+export type Service = typeof(ArenaService.new({}, function(_player: Player, _role: Types.Role, _prompt: ProximityPrompt) end))
 return table.freeze(ArenaService)

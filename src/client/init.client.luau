@@ -6,13 +6,14 @@ local AudioTypes = require(Shared.Types.AudioTypes)
 local Types = require(Shared.Types.LobbyTypes)
 local RhythmTypes = require(Shared.Types.RhythmTypes)
 local Cleanup = require(Shared.Util.Cleanup)
-local Catalog = require(Shared.Songs.Catalog)
+local Catalog = require(Shared.SongCatalog)
 local LobbyNet = require(Shared.Network.LobbyNet)
 local AudioRouter = require(script.Audio.AudioRouter)
 local AudioScheduler = require(script.Audio.AudioScheduler)
 local ShowSFX = require(script.Audio.ShowSFXController)
 local StemMixer = require(script.Audio.StemMixer)
 local Rhythm = require(script.Rhythm.RhythmSessionController)
+local DifficultyHUD = require(script.UI.Screens.DifficultyHUD)
 local Menu = require(script.UI.Screens.ModeSelectHUD)
 local Browser = require(script.UI.Screens.GarageBrowserHUD)
 local Stage = require(script.UI.Screens.StageAndVoteHUD)
@@ -34,7 +35,7 @@ local function routing(role: Types.Role): (AudioTypes.ListenerRole, AudioTypes.I
 	return "Musician", Types.Instrument(role)
 end
 
-local function perform(clock: Types.Clock, role: Types.Role, practice: boolean, arena: string)
+local function perform(clock: Types.Clock, role: Types.Role, practice: boolean, arena: string, difficulty: Types.Difficulty)
 	local song = Catalog.ById[clock.song]
 	local listener, instrument = routing(role)
 	local mixer = StemMixer.new(song, instrument)
@@ -45,7 +46,7 @@ local function perform(clock: Types.Clock, role: Types.Role, practice: boolean, 
 	local function report(index: number, judgement: RhythmTypes.HitJudgement | "Release", time: number)
 		sequence += 1
 		local packet: Types.NoteHitReport = {
-			session = clock.id, sequence = sequence, noteIndex = index,
+			difficulty = difficulty, session = clock.id, sequence = sequence, noteIndex = index,
 			judgement = judgement, timestamp = clock.start + time + offsets.audioOffsetMs / 1000,
 			audioOffsetMs = offsets.audioOffsetMs,
 		}
@@ -58,12 +59,12 @@ local function perform(clock: Types.Clock, role: Types.Role, practice: boolean, 
 		mixer.SetStemMissed(stem, missed)
 	end
 	local function startRhythm(active: AudioTypes.Instrument?)
-		return if active then Rhythm.new(scheduler.GetTime, active, localFeedback, Catalog.ChartFor(song, active), offsets, report, practice) else nil
+		return if active then Rhythm.new(scheduler.GetTime, active, localFeedback, song, difficulty, offsets, report, practice) else nil
 	end
 	local rhythm = startRhythm(instrument)
 	-- A troca de posto mantém os players e o relógio da faixa.
-	local function change(nextRole: Types.Role)
-		if role == nextRole then
+	local function change(nextRole: Types.Role, nextLevel: Types.Difficulty)
+		if role == nextRole and difficulty == nextLevel then
 			return
 		end
 		if rhythm then
@@ -71,7 +72,7 @@ local function perform(clock: Types.Clock, role: Types.Role, practice: boolean, 
 			rhythm = nil
 		end
 		router.Destroy()
-		role = nextRole
+		role, difficulty = nextRole, nextLevel
 		listener, instrument = routing(role)
 		router = AudioRouter.new(mixer.Faders, arena, listener)
 		mixer.SetRole(listener, instrument)
@@ -116,7 +117,7 @@ local function perform(clock: Types.Clock, role: Types.Role, practice: boolean, 
 end
 
 local page: UI.Page? = nil
-local performance: typeof(perform({} :: Types.Clock, "Audience", false, ""))? = nil
+local performance: typeof(perform({} :: Types.Clock, "Audience", false, "", "Medium"))? = nil
 local browsing = false
 local pageName = ""
 local current: Types.View? = nil
@@ -130,9 +131,9 @@ local function show(view: Types.View)
 		performance = nil
 	end
 	if playing and clock and playing.Id == clock.id then
-		playing.Change(view.role)
+		playing.Change(view.role, view.difficulty)
 	elseif clock and view.arena and not performance then
-		performance = perform(clock, view.role, view.mode == "Soundcheck", view.arena)
+		performance = perform(clock, view.role, view.mode == "Soundcheck", view.arena, view.difficulty)
 	elseif view.phase == "Results" and view.board then
 		effects.React(view.board, true)
 	elseif not clock then
@@ -195,7 +196,13 @@ cleanup:Add(net.Notice.OnClientEvent:Connect(function(message: string)
 		end
 	end)
 end))
-cleanup:Add(net.State.OnClientEvent:Connect(show))
+local picker = DifficultyHUD.new(notifications, net.Difficulty)
+cleanup:Add(net.State.OnClientEvent:Connect(function(view: Types.View)
+	if not view.mode or view.role ~= "Audience" or (current and current.arena ~= view.arena) then
+		picker.Close()
+	end
+	show(view)
+end))
 cleanup:Add(net.Board.OnClientEvent:Connect(function(board: Types.Board)
 	local playing = performance
 	if playing and playing.Id == board.session then
@@ -210,6 +217,7 @@ script.Destroying:Once(function()
 	serial += 1
 	cleanup:Destroy()
 	effects.Destroy()
+	picker.Destroy()
 	notices:Destroy()
 	if page then
 		page.Destroy()

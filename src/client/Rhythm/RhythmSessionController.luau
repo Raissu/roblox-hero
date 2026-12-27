@@ -7,6 +7,7 @@ local Cleanup = require(Shared.Util.Cleanup)
 local AudioTypes = require(Shared.Types.AudioTypes)
 local Types = require(Shared.Types.RhythmTypes)
 local Lobby = require(Shared.Types.LobbyTypes)
+local Catalog = require(Shared.SongCatalog)
 local Engine = require(script.Parent.NoteTrackEngine)
 local InputJudge = require(script.Parent.InputJudge)
 local HighwayHUD = require(script.Parent.Parent.UI.HighwayHUD)
@@ -17,14 +18,16 @@ function RhythmSessionController.new(
 	getTime: () -> number?,
 	instrument: AudioTypes.Instrument,
 	setMissed: (AudioTypes.Stem, boolean) -> (),
-	chart: Types.ChartData,
+	song: Catalog.Song,
+	difficulty: Types.Difficulty,
 	offsets: Types.OffsetSettings,
 	report: (number, Types.HitJudgement | "Release", number) -> (),
 	practice: boolean
 )
 	local cleanup = Cleanup.new()
+	local chart = Catalog.ChartFor(song, instrument, difficulty)
 	local entries = Engine.new(chart)
-	local hud = HighwayHUD.new(entries, offsets, instrument, chart.trackId, practice)
+	local hud = HighwayHUD.new(entries, offsets, instrument, chart.trackId, difficulty, practice)
 	local running = false
 	hud.SetVisible(false)
 

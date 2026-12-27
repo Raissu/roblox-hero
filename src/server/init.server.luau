@@ -5,7 +5,7 @@ local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Shared
 local Types = require(Shared.Types.LobbyTypes)
-local Catalog = require(Shared.Songs.Catalog)
+local Catalog = require(Shared.SongCatalog)
 local Cleanup = require(Shared.Util.Cleanup)
 local Net = require(Shared.Network.LobbyNet)
 local RateLimiter = require(script.Security.RateLimiter)
@@ -24,10 +24,13 @@ local root = Net.create()
 local net = Net.connect(root)
 cleanup:Add(root)
 
+local preferences: { [Player]: Types.Difficulty } = {}
+local offers: { [Player]: { id: number, role: Types.Role, prompt: ProximityPrompt, expires: number } } = {}
+local serial = 0
 local dirty = false
-local function assign(player: Player, role: Types.Role): boolean
+local function assign(player: Player, role: Types.Role, level: Types.Difficulty?): boolean
 	local room = memberships[player]
-	if not room or room.mode == "Soundcheck" or not Stage.seat(room, player, role) then
+	if not room or room.mode == "Soundcheck" or not Stage.seat(room, player, role, level) then
 		return false
 	end
 	dirty = true
@@ -35,18 +38,49 @@ local function assign(player: Player, role: Types.Role): boolean
 end
 
 local arenas: Arena.Service
-local function seat(player: Player, role: Types.Role)
-	if assign(player, role) then
+local function seat(player: Player, role: Types.Role, level: Types.Difficulty?)
+	if assign(player, role, level) then
+		offers[player] = nil
+		if level then
+			preferences[player] = level
+		end
 		arenas.Place(player)
 	else
 		net.Notice:FireClient(player, "Vaga indisponível nesta rodada.")
 	end
 end
-arenas = Arena.new(memberships, function(player, role)
-	if limiter.Allow(player, "Seat", 3, 3) then
+arenas = Arena.new(memberships, function(player, role, prompt)
+	if not limiter.Allow(player, "Seat", 3, 3) then
+		return
+	end
+	if Types.Instrument(role) then
+		serial += 1
+		local expires = workspace:GetServerTimeNow() + 15
+		offers[player] = { id = serial, role = role, prompt = prompt, expires = expires }
+		net.Difficulty:FireClient(player, serial, role, preferences[player] or "Medium", expires)
+	else
 		seat(player, role)
 	end
 end)
+
+cleanup:Add(net.Difficulty.OnServerEvent:Connect(function(player: Player, id: number, level: Types.Difficulty?, ...: unknown)
+	if not limiter.Allow(player, "Difficulty", 3, 3) or select("#", ...) ~= 0 then
+		return
+	end
+	local offer = offers[player]
+	if not offer or offer.id ~= id then
+		return
+	end
+	offers[player] = nil
+	if not level or type(level) ~= "string" or not table.find(Types.Levels, level) then
+		return
+	end
+	if workspace:GetServerTimeNow() >= offer.expires or not arenas.Near(offer.prompt, player) then
+		net.Notice:FireClient(player, "Aproxime-se de uma vaga livre e tente novamente.")
+		return
+	end
+	seat(player, offer.role, level)
+end))
 
 local function send(player: Player, listings: { Types.Listing })
 	local joined = memberships[player]
@@ -61,6 +95,7 @@ local function send(player: Player, listings: { Types.Listing })
 	local slots = model and model:FindFirstChild("StageSlots")
 	local engineer = slots and slots:FindFirstChild("Engineer")
 	local view: Types.View = {
+		difficulty = room.levels[player] or preferences[player] or "Medium",
 		desk = if engineer and engineer:IsA("BasePart") then engineer.CFrame else nil,
 		arena = if model then model.Name else nil,
 		mode = if joined then room.mode else nil,
@@ -76,6 +111,7 @@ local function send(player: Player, listings: { Types.Listing })
 end
 
 local function leave(player: Player)
+	offers[player] = nil
 	local room = memberships[player]
 	if room then
 		garages.Remove(room, player)
@@ -87,6 +123,9 @@ end
 
 local function join(player: Player, room: Stage.Room)
 	memberships[player] = room
+	if room.mode == "Soundcheck" then
+		room.levels[player] = preferences[player] or "Medium"
+	end
 	room.members[player] = if room.mode == "Soundcheck" then "Guitar" else "Audience"
 	arenas.Place(player)
 	Stage.step(room, workspace:GetServerTimeNow())
@@ -126,7 +165,9 @@ cleanup:Add(net.Action.OnServerEvent:Connect(function(player: Player, action: st
 	elseif creating[player] then
 		return
 	elseif not room then
-		if action == "Event" then
+		if #Catalog.Songs == 0 and action == "Soundcheck" then
+			notice(player, "Nenhuma faixa disponível para calibração.")
+		elseif action == "Event" then
 			join(player, stage)
 		elseif action == "Soundcheck" then
 			join(player, garages.Create(player, "Soundcheck", 1, true, true))
@@ -191,6 +232,7 @@ end))
 cleanup:Add(Players.PlayerRemoving:Connect(function(player)
 	creating[player] = nil
 	leave(player)
+	preferences[player] = nil
 	limiter.Remove(player)
 end))
 
@@ -234,6 +276,8 @@ script.Destroying:Once(function()
 	limiter.Destroy()
 	table.clear(memberships)
 	table.clear(creating)
+	table.clear(offers)
+	table.clear(preferences)
 end)
 root.Parent = ReplicatedStorage
 print("[BloxHero] context=server event=initialized")

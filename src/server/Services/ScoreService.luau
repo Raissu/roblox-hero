@@ -4,11 +4,11 @@ local Shared = game:GetService("ReplicatedStorage").Shared
 local Types = require(Shared.Types.LobbyTypes)
 local Rhythm = require(Shared.Types.RhythmTypes)
 local Config = require(Shared.Config.RhythmConfig)
-local Catalog = require(Shared.Songs.Catalog)
+local Catalog = require(Shared.SongCatalog)
 local ScoreService = {}
 
 type Performer = {
-	notes: { Rhythm.NoteEvent }, score: Types.Score, sequence: number, lastTime: number, offset: number?,
+	difficulty: Types.Difficulty, notes: { Rhythm.NoteEvent }, score: Types.Score, sequence: number, lastTime: number, offset: number?,
 	claimed: { [number]: boolean }, holds: { [number]: number }, cursor: number,
 }
 
@@ -31,20 +31,20 @@ local function validNumber(value: unknown): boolean
 	return type(value) == "number" and value > -math.huge and value < math.huge
 end
 
-function ScoreService.new(clock: Types.Clock, members: { [Player]: Types.Role }, practice: boolean)
+function ScoreService.new(clock: Types.Clock, members: { [Player]: Types.Role }, levels: { [Player]: Types.Difficulty }, practice: boolean)
 	local song = Catalog.ById[clock.song]
 	local performers: { [Player]: Performer } = {}
 	local board: Types.Board = {
 		session = clock.id, total = 0, mvp = "—", scores = {},
 		show = { preset = "BALANCED", points = 0, readyAt = {} },
 	}
-	local claims: { [Types.Role]: { [number]: boolean } } = {}
-	local function join(player: Player, role: Types.Role)
+	local claims: { [string]: { [number]: boolean } } = {}
+	local function join(player: Player, role: Types.Role, difficulty: Types.Difficulty)
 		local instrument = Types.Instrument(role)
 		if not instrument then
 			return
 		end
-		local notes = Catalog.ChartFor(song, instrument).notes
+		local notes = Catalog.ChartFor(song, instrument, difficulty).notes
 		local key = tostring(player.UserId)
 		local score: Types.Score = board.scores[key] or {
 			role = role, name = player.DisplayName, points = 0, combo = 0, multiplier = 1,
@@ -58,12 +58,16 @@ function ScoreService.new(clock: Types.Clock, members: { [Player]: Types.Role },
 		while cursor <= #notes and notes[cursor].time + Config.GoodMs / 1000 < now - clock.start do
 			cursor += 1
 		end
-		local claimed = claims[role] or {}
-		claims[role] = claimed
-		performers[player] = { notes = notes, score = score, sequence = 0, lastTime = now, claimed = claimed, holds = {}, cursor = cursor }
+		local chartKey = role .. "/" .. difficulty
+		local claimed = claims[chartKey] or {}
+		claims[chartKey] = claimed
+		performers[player] = {
+			difficulty = difficulty, notes = notes, score = score, sequence = 0,
+			lastTime = now, claimed = claimed, holds = {}, cursor = cursor,
+		}
 	end
 	for player, role in members do
-		join(player, role)
+		join(player, role, levels[player] or "Expert")
 	end
 
 	-- Eventos confiáveis chegam em ordem. Feche as janelas anteriores antes
@@ -85,7 +89,8 @@ function ScoreService.new(clock: Types.Clock, members: { [Player]: Types.Role },
 
 	local function report(player: Player, packet: Types.NoteHitReport): boolean
 		local actor = performers[player]
-		if not actor or type(packet) ~= "table" or packet.session ~= clock.id then
+		if not actor or type(packet) ~= "table" or packet.session ~= clock.id
+			or packet.difficulty ~= actor.difficulty then
 			return false
 		end
 		local index = packet.noteIndex

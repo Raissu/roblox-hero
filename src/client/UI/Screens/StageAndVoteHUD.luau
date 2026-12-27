@@ -3,7 +3,7 @@
 local RunService = game:GetService("RunService")
 local Shared = game:GetService("ReplicatedStorage").Shared
 local Types = require(Shared.Types.LobbyTypes)
-local Catalog = require(Shared.Songs.Catalog)
+local Catalog = require(Shared.SongCatalog)
 local T = require(script.Parent.Parent.DesignTokens)
 local UI = require(script.Parent.Parent.Surface)
 
@@ -55,16 +55,30 @@ function StageAndVoteHUD.new(send: Types.Send, view: Types.View, trigger: (strin
 			tickTimer()
 			cleanup:Add(RunService.Heartbeat:Connect(tickTimer))
 		end
-		if voting or (view.host and view.phase == "Ready") then
-			local cell = math.floor(873 / #Catalog.Songs)
+		if #Catalog.Songs == 0 then
+			UI.text(header, "SEM FAIXAS", 395, 18, 106, 24, 14, T.Safety)
+		elseif voting or (view.host and view.phase == "Ready") then
+			local cell = math.max(290, math.floor(873 / #Catalog.Songs))
 			local bar = UI.frame(canvas, "Setlist", 44, 548, 992, 58, T.Coal)
 			UI.text(bar, if voting then "VOTAR" else "TOCAR", 14, 8, 100, 42, 18, T.Safety, T.Display)
+			local list = Instance.new("ScrollingFrame")
+			list.Name = "Songs"
+			list.BackgroundTransparency = 1
+			list.BorderSizePixel = 0
+			list.Position = UDim2.fromOffset(116, 0)
+			list.Size = UDim2.fromOffset(873, 58)
+			list.CanvasSize = UDim2.fromOffset(cell * #Catalog.Songs, 0)
+			list.ScrollingDirection = Enum.ScrollingDirection.X
+			list.ScrollBarThickness = 5
+			list.ScrollBarImageColor3 = T.Safety
+			list.Parent = bar
 			for i, song in Catalog.Songs do
-				local label = song.title .. "   /   " .. song.artist .. (if voting then "  /  " .. tostring(view.votes[song.id] or 0) else "")
-				UI.button(bar, label, 116 + (i - 1) * cell, 6, cell - 6, 46,
+				local label = (if voting then tostring(view.votes[song.id] or 0) .. "  /  " else "") .. song.title .. "   /   " .. song.artist
+				local button = UI.button(list, label, (i - 1) * cell, 6, cell - 6, 46,
 					if view.vote == song.id then T.Safety else T.Steel, function()
 						send(if voting then "Vote" else "Play", song.id)
 					end)
+				button.TextTruncate = Enum.TextTruncate.AtEnd
 			end
 		elseif (playing and not engineer) or results then
 			local panel = UI.frame(canvas, "Board", 8, 535, 505, 70, T.Coal)
