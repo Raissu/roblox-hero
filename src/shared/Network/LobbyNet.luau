@@ -6,7 +6,7 @@ local LobbyNet = {}
 function LobbyNet.create(): Folder
 	local folder = Instance.new("Folder")
 	folder.Name = "LobbyNet"
-	for _, name in { "Action", "State", "Notice", "NoteHitReport", "Board", "Show", "Difficulty" } do
+	for _, name in { "Action", "State", "Notice", "NoteHitReport", "Board", "Show", "Difficulty", "Judgement" } do
 		local event = Instance.new("RemoteEvent")
 		event.Name = name
 		event.Parent = folder
@@ -22,6 +22,7 @@ function LobbyNet.connect(root: Folder?)
 		Notice = folder:WaitForChild("Notice") :: RemoteEvent,
 		NoteHitReport = folder:WaitForChild("NoteHitReport") :: RemoteEvent,
 		Difficulty = folder:WaitForChild("Difficulty") :: RemoteEvent,
+		Judgement = folder:WaitForChild("Judgement") :: RemoteEvent,
 		Show = folder:WaitForChild("Show") :: RemoteEvent,
 		Board = folder:WaitForChild("Board") :: RemoteEvent,
 	})

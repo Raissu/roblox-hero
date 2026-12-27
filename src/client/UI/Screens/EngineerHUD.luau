@@ -29,6 +29,25 @@ function EngineerHUD.new(canvas: Frame, clock: Types.Clock, show: Types.Show, de
 	UI.text(panel, "FX   /   SALA", 480, 9, 195, 32, 16, T.Muted, T.Digits)
 	local points = UI.text(panel, "", 690, 9, 242, 32, 17, T.Safety, T.Digits)
 	points.TextXAlignment = Enum.TextXAlignment.Right
+	local dmx = UI.frame(panel, "DMX", 0, -62, 948, 58, T.Coal)
+	UI.text(dmx, "DMX", 14, 8, 58, 42, 17, T.Safety, T.Display)
+	local selectors: { [string]: TextButton } = {}
+	local function selectMode(key: string, title: string, x: number, width: number)
+		local button = UI.button(dmx, title, x, 9, width, 40, T.Steel, function() send(key) end)
+		button.Name = key
+		button.TextSize = 14
+		selectors[key] = button
+	end
+	local colors = { "ÂMBAR", "SANGUE", "AÇO", "TÓXICO" }
+	for i, key in Config.Colors do
+		local x = 74 + (i - 1) * 107
+		selectMode(key, colors[i], x, 101)
+		UI.frame(dmx, "Swatch", x, 46, 101, 3, Config.Palettes[key][1])
+	end
+	local modes = { "FOCO FIXO", "VARREDURA", "PULSO" }
+	for i, key in Config.Motions do
+		selectMode(key, modes[i], 521 + (i - 1) * 139, 133)
+	end
 	local current = show
 	local faders: { [string]: (number) -> () } = {}
 	local labels = { "GUITARRA", "BAIXO", "BATERIA", "BASE" }
@@ -104,6 +123,13 @@ function EngineerHUD.new(canvas: Frame, clock: Types.Clock, show: Types.Show, de
 	end
 	local function update(state: Types.Show)
 		current = state
+		for key, button in selectors do
+			local selected = key == state.palette or key == state.motion
+			button.BackgroundColor3 = if selected then T.Ivory else T.Steel
+			button.TextColor3 = if selected then T.Coal else T.Ivory
+			local group = if Config.Palettes[key] then "palette" else "motion"
+			button.Interactable = not selected and workspace:GetServerTimeNow() >= (state.readyAt[group] or 0)
+		end
 		points.Text = string.format("SHOW   %05d PTS", state.points)
 		for channel, draw in faders do
 			draw(state.gains[channel])

@@ -14,6 +14,9 @@ local ShowSFX = require(script.Audio.ShowSFXController)
 local StemMixer = require(script.Audio.StemMixer)
 local Rhythm = require(script.Rhythm.RhythmSessionController)
 local DifficultyHUD = require(script.UI.Screens.DifficultyHUD)
+local Feedback = require(script.UI.MusicianFeedbackHUD)
+local Lighting = require(script.ShowLightingController)
+local Camera = require(script.ShowCameraController)
 local Menu = require(script.UI.Screens.ModeSelectHUD)
 local Browser = require(script.UI.Screens.GarageBrowserHUD)
 local SongList = require(script.UI.Screens.SongListHUD)
@@ -39,6 +42,7 @@ end
 local function perform(clock: Types.Clock, role: Types.Role, practice: boolean, arena: string, difficulty: Types.Difficulty)
 	local song = Catalog.ById[clock.song]
 	local listener, instrument = routing(role)
+	local lights = Lighting.new(arena, clock)
 	local mixer = StemMixer.new(song, instrument)
 	local router = AudioRouter.new(mixer.Faders, arena, listener)
 	mixer.SetRole(listener, instrument)
@@ -84,6 +88,7 @@ local function perform(clock: Types.Clock, role: Types.Role, practice: boolean, 
 		if board.session ~= clock.id then
 			return
 		end
+		lights.Update(board.show)
 		mixer.SetGains(board.show.gains)
 		router.SetFX(board.show.reverb, board.show.punch)
 		effects.React(board, false)
@@ -111,6 +116,7 @@ local function perform(clock: Types.Clock, role: Types.Role, practice: boolean, 
 			if rhythm then
 				rhythm.Destroy()
 			end
+			lights.Destroy()
 			scheduler.Destroy()
 			router.Destroy()
 			mixer.Destroy()
@@ -125,8 +131,16 @@ local pageName = ""
 local current: Types.View? = nil
 
 local notifications, notices = UI.new(true)
+local feedback = Feedback.new(net.Judgement)
+local camera: typeof(Camera.new(notifications, {} :: Types.Clock, "", "Guitar"))? = nil
 local songs = SongList.new(notifications, send)
 local function show(view: Types.View)
+	feedback.Update(view)
+	local prior = current
+	if camera and (not view.clock or not prior or not prior.clock or prior.clock.id ~= view.clock.id or prior.role ~= view.role) then
+		camera.Destroy()
+		camera = nil
+	end
 	songs.Update(view)
 	current = view
 	local clock = view.clock
@@ -171,6 +185,11 @@ local function show(view: Types.View)
 		page = Browser.new(send, navigate)
 	else
 		page = Menu.new(send, navigate)
+	end
+	if clock and view.arena and Types.Instrument(view.role) and view.mode ~= "Soundcheck" then
+		local active = camera or Camera.new(notifications, clock, view.arena, view.role)
+		camera = active
+		active.Update(view.seats)
 	end
 	local screen = page
 	if screen and screen.Update then
@@ -225,6 +244,8 @@ script.Destroying:Once(function()
 	cleanup:Destroy()
 	effects.Destroy()
 	picker.Destroy()
+	if camera then camera.Destroy() end
+	feedback.Destroy()
 	songs.Destroy()
 	notices:Destroy()
 	if page then
