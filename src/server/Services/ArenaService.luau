@@ -3,6 +3,7 @@
 local Players = game:GetService("Players")
 local Prompts = game:GetService("ProximityPromptService")
 local Shared = game:GetService("ReplicatedStorage").Shared
+local Catalog = require(Shared.Songs.Catalog)
 local Cleanup = require(Shared.Util.Cleanup)
 local Types = require(Shared.Types.LobbyTypes)
 local Stage = require(script.Parent.StageService)
@@ -24,6 +25,29 @@ function ArenaService.new(memberships: { [Player]: Stage.Room }, seat: (Player, 
 	local fallback = not workspace:FindFirstChild("EventArena")
 	local event = resolve("EventArena", cleanup)
 	local studio = resolve("GarageArena", cleanup)
+	local screens = event:FindFirstChild("Screens")
+	local function display(room: Stage.Room)
+		if not screens then
+			return
+		end
+		local status = if room.phase == "Playing" then "AO VIVO" elseif room.phase == "Voting" then "VOTAÇÃO"
+			elseif room.phase == "Results" then "RESULTADO" else "OPEN AIR"
+		local title = if room.phase == "Ready" or room.phase == "Voting" then "BLOX HERO" else Catalog.ById[room.song].title
+		local points = tostring(if room.board then room.board.total else 0) .. " PTS"
+		for _, screen in screens:GetChildren() do
+			local gui = screen:FindFirstChildOfClass("SurfaceGui")
+			if gui then
+				for _, label in gui:GetChildren() do
+					if label:IsA("TextLabel") then
+						local value = if label.Name == "Status" then status elseif label.Name == "Song" then title else points
+						if label.Text ~= value then
+							label.Text = value
+						end
+					end
+				end
+			end
+		end
+	end
 	local lighting = game:GetService("Lighting")
 	local originalTime, originalAmbient = lighting.ClockTime, lighting.Ambient
 	if fallback then
@@ -36,6 +60,14 @@ function ArenaService.new(memberships: { [Player]: Stage.Room }, seat: (Player, 
 	local rooms: { [Stage.Room]: Model } = {}
 	local assigned: { [Model]: boolean } = {}
 	local characters: { [Player]: RBXScriptConnection } = {}
+	local locked: { [Player]: BasePart } = {}
+	local function unlock(player: Player)
+		local part = locked[player]
+		if part then
+			part.Anchored = false
+			locked[player] = nil
+		end
+	end
 	local homes: { [Player]: CFrame } = {}
 	local copies: { [number]: Model } = {}
 	local originalMode = event.ModelStreamingMode
@@ -69,12 +101,30 @@ function ArenaService.new(memberships: { [Player]: Stage.Room }, seat: (Player, 
 		return model
 	end
 
+	local function syncPrompts(room: Stage.Room, arena: Model)
+		local slots = arena:FindFirstChild("StageSlots")
+		if not slots then
+			return
+		end
+		local occupied: { [string]: boolean } = {}
+		for _, role in room.members do
+			occupied[role] = true
+		end
+		for _, marker in slots:GetChildren() do
+			local prompt = marker:FindFirstChildWhichIsA("ProximityPrompt", true)
+			if prompt then
+				prompt.Enabled = room.mode ~= "Soundcheck" and not occupied[marker.Name]
+			end
+		end
+	end
+
 	local function place(player: Player)
 		local room = memberships[player]
 		if not room then
 			return
 		end
 		local arena = allocate(room)
+		syncPrompts(room, arena)
 		if not homes[player] then
 			arena:AddPersistentPlayer(player)
 		end
@@ -100,12 +150,19 @@ function ArenaService.new(memberships: { [Player]: Stage.Room }, seat: (Player, 
 		end
 		character:PivotTo(destination + Vector3.new(0, 3.5, 0))
 		character.PrimaryPart.AssemblyLinearVelocity = Vector3.zero
+		unlock(player)
+		if role ~= "Audience" and not character.PrimaryPart.Anchored then
+			character.PrimaryPart.Anchored = true
+			locked[player] = character.PrimaryPart
+		end
 	end
 
 	local function leave(room: Stage.Room, player: Player)
+		unlock(player)
 		local arena = rooms[room]
 		if arena then
 			arena:RemovePersistentPlayer(player)
+			syncPrompts(room, arena)
 			if not next(room.members) then
 				rooms[room] = nil
 				assigned[arena] = nil
@@ -156,14 +213,20 @@ function ArenaService.new(memberships: { [Player]: Stage.Room }, seat: (Player, 
 		if not slots or not marker or marker.Parent ~= slots or not prompt.Enabled or not character then
 			return
 		end
-		if (character:GetPivot().Position - marker.Position).Magnitude > prompt.MaxActivationDistance + 2 then
+		local humanoid = character:FindFirstChildOfClass("Humanoid")
+		if not humanoid or humanoid.Health <= 0 or not room or room.members[player] ~= "Audience" then
 			return
 		end
-		local role = if marker.Name == "AudienceSpawn" then "Audience" else marker.Name
-		seat(player, role :: Types.Role)
+		local target = prompt.Parent
+		if not target or not target:IsA("Attachment")
+			or (character:GetPivot().Position - target.WorldPosition).Magnitude > prompt.MaxActivationDistance then
+			return
+		end
+		seat(player, marker.Name :: Types.Role)
 	end))
 
 	return table.freeze({
+		Display = display,
 		Place = place,
 		Leave = leave,
 		Get = function(room: Stage.Room): Model?
@@ -176,6 +239,9 @@ function ArenaService.new(memberships: { [Player]: Stage.Room }, seat: (Player, 
 			end
 			for _, connection in characters do
 				connection:Disconnect()
+			end
+			for player in locked do
+				unlock(player)
 			end
 			table.clear(characters)
 			for _, model in copies do

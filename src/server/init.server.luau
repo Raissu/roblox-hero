@@ -52,12 +52,9 @@ local function send(player: Player, listings: { Types.Listing })
 	local joined = memberships[player]
 	local room = joined or stage
 	local audience = 0
-	local seats: { [string]: string } = {}
-	for other, role in room.members do
+	for _, role in room.members do
 		if role == "Audience" then
 			audience += 1
-		else
-			seats[role] = other.DisplayName
 		end
 	end
 	local model = joined and arenas.Get(room)
@@ -68,7 +65,7 @@ local function send(player: Player, listings: { Types.Listing })
 		arena = if model then model.Name else nil,
 		mode = if joined then room.mode else nil,
 		name = room.name, phase = room.phase, song = room.song, endsAt = room.endsAt,
-		role = room.members[player] or "Audience", seats = seats, audience = audience,
+		role = room.members[player] or "Audience", audience = audience,
 		votes = Stage.tally(room), vote = room.votes[player], host = room.host == player,
 		code = room.code, count = Garage.count(room),
 		clock = if joined then room.clock else nil,
@@ -102,7 +99,7 @@ end
 
 local allowed: { [string]: boolean } = {
 	Sync = true, Event = true, Leave = true, Create = true, Join = true,
-	Seat = true, Vote = true, Play = true, Soundcheck = true,
+	Release = true, Vote = true, Play = true, Soundcheck = true,
 }
 
 cleanup:Add(net.Action.OnServerEvent:Connect(function(player: Player, action: string, value: string?, limit: number?, private: boolean?, ...: unknown)
@@ -155,8 +152,8 @@ cleanup:Add(net.Action.OnServerEvent:Connect(function(player: Player, action: st
 			end
 			join(player, target)
 		end
-	elseif action == "Seat" and value and room.mode ~= "Soundcheck" then
-		seat(player, value :: Types.Role)
+	elseif action == "Release" and value == nil and room.members[player] ~= "Audience" and room.mode ~= "Soundcheck" then
+		seat(player, "Audience")
 	elseif action == "Vote" and value and Catalog.ById[value] and room.phase == "Voting"
 		and workspace:GetServerTimeNow() < room.endsAt then
 		room.votes[player] = value
@@ -216,6 +213,7 @@ cleanup:Add(RunService.Heartbeat:Connect(function()
 	end
 	nextTick = now + 0.1
 	update(stage, now)
+	arenas.Display(stage)
 	for _, room in garages.Rooms do
 		update(room, now)
 	end

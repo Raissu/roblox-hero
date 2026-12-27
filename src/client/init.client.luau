@@ -28,14 +28,19 @@ local send: Types.Send = function(action, value, limit, private)
 	net.Action:FireServer(action, value, limit, private)
 end
 
+local function routing(role: Types.Role): (AudioTypes.ListenerRole, AudioTypes.Stem)
+	if role == "Engineer" or role == "Audience" then
+		return if role == "Engineer" then "Engineer" else "Audience", "Backing"
+	end
+	return "Musician", role :: AudioTypes.Stem
+end
+
 local function perform(clock: Types.Clock, role: Types.Role, practice: boolean, arena: string)
 	local song = Catalog.ById[clock.song]
-	local musician = role ~= "Engineer" and role ~= "Audience"
-	local instrument: AudioTypes.Stem = if musician then role :: AudioTypes.Stem else "Backing"
-	local listener: AudioTypes.ListenerRole = if musician then "Musician" elseif role == "Engineer" then "Engineer" else "Audience"
+	local listener, instrument = routing(role)
 	local mixer = StemMixer.new(DemoTrack, instrument)
 	local router = AudioRouter.new(mixer.Faders, arena, listener)
-	mixer.SetRole(listener)
+	mixer.SetRole(listener, instrument)
 	local scheduler = AudioScheduler.new(mixer.Players, DemoTrack, clock)
 	local sequence = 0
 	local function report(index: number, judgement: RhythmTypes.HitJudgement | "Release", time: number)
@@ -53,24 +58,49 @@ local function perform(clock: Types.Clock, role: Types.Role, practice: boolean, 
 		end
 		mixer.SetStemMissed(stem, missed)
 	end
-	local rhythm = if musician then Rhythm.new(scheduler.GetTime, instrument, localFeedback, song.chart, offsets, report, practice) else nil
+	local rhythm = if listener == "Musician" then Rhythm.new(scheduler.GetTime, instrument, localFeedback, song.chart, offsets, report, practice) else nil
+	-- A troca de posto mantém os cinco players e o relógio da faixa.
+	local function change(nextRole: Types.Role)
+		if role == nextRole then
+			return
+		end
+		if rhythm then
+			rhythm.Destroy()
+			rhythm = nil
+		end
+		router.Destroy()
+		role = nextRole
+		listener, instrument = routing(role)
+		router = AudioRouter.new(mixer.Faders, arena, listener)
+		mixer.SetRole(listener, instrument)
+		sequence = 0
+		if listener == "Musician" then
+			rhythm = Rhythm.new(scheduler.GetTime, instrument, localFeedback, song.chart, offsets, report, practice)
+		end
+	end
 	local function reconcile(board: Types.Board)
 		if board.session ~= clock.id then
 			return
 		end
 		mixer.SetPreset(board.show.preset)
 		effects.React(board, false)
+		local errors: { [AudioTypes.Stem]: boolean } = {}
 		for id, score in board.scores do
 			local session = rhythm
 			if session ~= nil and id == tostring(Players.LocalPlayer.UserId) then
 				session.Reconcile(score, board)
-			else
-				mixer.SetStemMissed(score.role :: AudioTypes.Stem, score.missed)
+			elseif score.missed then
+				errors[score.role :: AudioTypes.Stem] = true
+			end
+		end
+		for stem in mixer.Faders do
+			if stem ~= instrument then
+				mixer.SetStemMissed(stem, errors[stem] == true)
 			end
 		end
 	end
 	return {
-		Id = clock.id, Role = role, Board = reconcile,
+		Id = clock.id, Change = change, Board = reconcile,
 		Destroy = function()
 			if rhythm then
 				rhythm.Destroy()
@@ -85,22 +115,20 @@ end
 local page: UI.Page? = nil
 local performance: typeof(perform({} :: Types.Clock, "Audience", false, ""))? = nil
 local browsing = false
-local viewingArena = false
 local pageName = ""
 local current: Types.View? = nil
 
 local function show(view: Types.View)
-	if not view.mode or view.phase == "Playing" then
-		viewingArena = false
-	end
 	current = view
 	local clock = view.clock
 	local playing = performance
-	if playing and (not clock or playing.Id ~= clock.id or playing.Role ~= view.role) then
+	if playing and (not clock or playing.Id ~= clock.id) then
 		playing.Destroy()
 		performance = nil
 	end
-	if clock and view.arena and not performance then
+	if playing and clock and playing.Id == clock.id then
+		playing.Change(view.role)
+	elseif clock and view.arena and not performance then
 		performance = perform(clock, view.role, view.mode == "Soundcheck", view.arena)
 	elseif view.phase == "Results" and view.board then
 		effects.React(view.board, true)
@@ -129,8 +157,6 @@ local function show(view: Types.View)
 			if clock then
 				net.Show:FireServer(clock.id, action)
 			end
-		end, viewingArena, function(visible)
-			viewingArena = visible
 		end)
 	elseif browsing then
 		page = Browser.new(send, navigate)

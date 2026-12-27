@@ -228,6 +228,9 @@ function HighwayHUD.new(entries: { Engine.Occurrence }, offsets: Types.OffsetSet
 			combo.Text = tostring(score.combo)
 			multiplier.Text = tostring(score.multiplier) .. "x"
 			band.Text = string.format("BANDA  %d   /   %d%%", board.total, score.accuracy)
+			for _, row in live do
+				row.Text = "—"
+			end
 			for _, other in board.scores do
 				local row = live[other.role]
 				if row then
