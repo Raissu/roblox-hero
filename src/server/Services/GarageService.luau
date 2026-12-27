@@ -74,8 +74,10 @@ function GarageService.new()
 		if room.host == player then
 			room.host = next(room.members)
 		end
-		if not next(room.members) then
+		if not Stage.hasBand(room) then
 			Stage.reset(room)
+		end
+		if not next(room.members) then
 			if room.code then
 				invites[room.code] = nil
 			end

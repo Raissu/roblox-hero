@@ -7,6 +7,7 @@ local Catalog = require(Shared.SongCatalog)
 local Cleanup = require(Shared.Util.Cleanup)
 local Types = require(Shared.Types.LobbyTypes)
 local Stage = require(script.Parent.StageService)
+local StageGear = require(script.Parent.StageGearService)
 local ArenaService = {}
 
 local function resolve(name: string, cleanup: Cleanup.Cleanup): Model
@@ -31,8 +32,8 @@ function ArenaService.new(memberships: { [Player]: Stage.Room }, seat: (Player, 
 			return
 		end
 		local status = if room.phase == "Playing" then "AO VIVO" elseif room.phase == "Voting" then "VOTAÇÃO"
-			elseif room.phase == "Results" then "RESULTADO" else "OPEN AIR"
-		local title = if room.phase == "Ready" or room.phase == "Voting" then "BLOX HERO" else Catalog.ById[room.song].title
+			elseif room.phase == "Results" then "RESULTADO" elseif room.phase == "WaitingForBand" then "AGUARDANDO MÚSICOS" else "OPEN AIR"
+		local title = if room.phase == "WaitingForBand" or room.phase == "Ready" or room.phase == "Voting" then "BLOX HERO" else Catalog.ById[room.song].title
 		local points = tostring(if room.board then room.board.total else 0) .. " PTS"
 		for _, screen in screens:GetChildren() do
 			local gui = screen:FindFirstChildOfClass("SurfaceGui")
@@ -61,7 +62,13 @@ function ArenaService.new(memberships: { [Player]: Stage.Room }, seat: (Player, 
 	local assigned: { [Model]: boolean } = {}
 	local characters: { [Player]: RBXScriptConnection } = {}
 	local locked: { [Player]: BasePart } = {}
+	local release: { [Player]: () -> () } = {}
 	local function unlock(player: Player)
+		local remove = release[player]
+		if remove then
+			remove()
+			release[player] = nil
+		end
 		local part = locked[player]
 		if part then
 			part.Anchored = false
@@ -123,6 +130,7 @@ function ArenaService.new(memberships: { [Player]: Stage.Room }, seat: (Player, 
 		if not room then
 			return
 		end
+		unlock(player)
 		local arena = allocate(room)
 		syncPrompts(room, arena)
 		if not homes[player] then
@@ -148,12 +156,15 @@ function ArenaService.new(memberships: { [Player]: Stage.Room }, seat: (Player, 
 		if humanoid then
 			humanoid.Sit = false
 		end
-		character:PivotTo(destination + Vector3.new(0, 3.5, 0))
+		local lift = if humanoid and humanoid.HipHeight > 0 then humanoid.HipHeight + character.PrimaryPart.Size.Y / 2 else 3
+		character:PivotTo(destination + Vector3.new(0, if role == "Audience" then 3.5 else lift, 0))
 		character.PrimaryPart.AssemblyLinearVelocity = Vector3.zero
-		unlock(player)
 		if role ~= "Audience" and not character.PrimaryPart.Anchored then
 			character.PrimaryPart.Anchored = true
 			locked[player] = character.PrimaryPart
+		end
+		if humanoid and room.mode ~= "Soundcheck" and (Types.Instrument(role) or role == "Vocals") then
+			release[player] = StageGear.equip(arena, character, humanoid, marker, role)
 		end
 	end
 
@@ -247,6 +258,9 @@ function ArenaService.new(memberships: { [Player]: Stage.Room }, seat: (Player, 
 			end
 			for _, connection in characters do
 				connection:Disconnect()
+			end
+			for player in release do
+				unlock(player)
 			end
 			for player in locked do
 				unlock(player)

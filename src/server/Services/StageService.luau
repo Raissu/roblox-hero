@@ -17,10 +17,19 @@ export type Room = {
 
 local StageService = {}
 
+function StageService.hasBand(room: Room): boolean
+	for _, role in room.members do
+		if Types.Instrument(role) or role == "Vocals" then
+			return true
+		end
+	end
+	return false
+end
+
 function StageService.new(mode: Types.Mode, id: string, name: string, limit: number): Room
 	return {
 		mode = mode, id = id, name = name, limit = limit, levels = {}, members = {}, votes = {},
-		song = if Catalog.Songs[1] then Catalog.Songs[1].id else "", phase = "Ready", endsAt = 0,
+		song = if Catalog.Songs[1] then Catalog.Songs[1].id else "", phase = "WaitingForBand", endsAt = 0,
 		code = nil, host = nil, scoring = nil, board = nil, clock = nil,
 	}
 end
@@ -32,12 +41,16 @@ function StageService.reset(room: Room)
 	room.clock = nil
 	room.board = nil
 	room.scoring = nil
-	room.phase = "Ready"
+	room.phase = if StageService.hasBand(room) then "Ready" else "WaitingForBand"
 	room.endsAt = 0
 	table.clear(room.votes)
 end
 
 function StageService.play(room: Room, song: string)
+	if not StageService.hasBand(room) then
+		StageService.reset(room)
+		return
+	end
 	StageService.reset(room)
 	local clock = Clock.start(song)
 	room.song = song
@@ -65,7 +78,16 @@ function StageService.tally(room: Room): { [string]: number }
 end
 
 function StageService.step(room: Room, now: number): boolean
-	if #Catalog.Songs == 0 or now < room.endsAt or not next(room.members) then
+	if not StageService.hasBand(room) then
+		if room.phase == "WaitingForBand" then return false end
+		StageService.reset(room)
+		return true
+	end
+	if room.phase == "WaitingForBand" then
+		room.phase = "Ready"
+		if room.mode == "Garage" or #Catalog.Songs == 0 then return true end
+	end
+	if #Catalog.Songs == 0 or now < room.endsAt then
 		return false
 	end
 	if room.phase == "Playing" and room.scoring then
@@ -84,8 +106,6 @@ function StageService.step(room: Room, now: number): boolean
 			end
 		end
 		StageService.play(room, winner)
-	elseif room.mode == "Event" and room.phase == "Ready" then
-		StageService.play(room, room.song)
 	elseif room.mode == "Event" then
 		StageService.reset(room)
 		room.phase = "Voting"
@@ -126,6 +146,7 @@ function StageService.seat(room: Room, player: Player, role: Types.Role, level: 
 	end
 	room.levels[player] = level
 	room.members[player] = role
+	StageService.step(room, workspace:GetServerTimeNow())
 	return true
 end
 

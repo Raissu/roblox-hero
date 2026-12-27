@@ -77,6 +77,7 @@ function ModeSelectHUD.new(send: Types.Send, browse: () -> ()): UI.Page
 	return {
 		Update = function(view: Types.View)
 			local status = if view.phase == "Playing" then Catalog.ById[view.song].title
+				elseif view.phase == "WaitingForBand" then "AGUARDANDO MÚSICOS"
 				elseif view.phase == "Voting" then "VOTAÇÃO" elseif view.phase == "Results" then "RESULTADOS" else "ENTRADA LIVRE"
 			eventText.Text = string.format("%s   /   %d na plateia", status, view.audience)
 			roomText.Text = string.format("%d salas públicas   /   Convite privado", #view.public)

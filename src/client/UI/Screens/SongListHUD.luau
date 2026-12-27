@@ -192,8 +192,11 @@ function SongListHUD.new(canvas: Frame, send: Types.Send)
 			label.Text = if name then "@" .. name else "Vaga livre"
 		end
 		local live = view.clock ~= nil and view.song == pick.id
-		action.Text = if live then "ENTRAR NA MÚSICA" elseif view.clock then "TROCAR FAIXA" else "INICIAR SESSÃO"
-		hint.Text = if live then "Use E no instrumento para tocar." else "Guitarra   /   Baixo   /   Bateria"
+		local waiting = view.phase == "WaitingForBand"
+		action.Interactable = not waiting
+		action.BackgroundColor3 = if waiting then T.Muted else T.Safety
+		action.Text = if waiting then "AGUARDANDO MÚSICOS" elseif live then "ENTRAR NA MÚSICA" elseif view.clock then "TROCAR FAIXA" else "INICIAR SESSÃO"
+		hint.Text = if live or waiting then "Use E no instrumento para tocar." else "Guitarra   /   Baixo   /   Bateria"
 		confirm = false
 	end
 	for i, name in { "TODAS", "RECENTES", "INSTRUMENTAL", "METAL / ROCK" } do
