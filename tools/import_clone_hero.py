@@ -167,6 +167,9 @@ def load_source(path):
     artist, _, title = path.parent.name.partition(" - ")
     song["Name"] = metadata.get("name") or song.get("Name") or title
     song["Artist"] = metadata.get("artist") or song.get("Artist") or (artist if title else "")
+    for key in ("Genre", "Instrumental"):
+        if metadata.get(key.lower()):
+            song[key] = metadata[key.lower()]
     if metadata.get("delay"):
         song["Offset"] = str(Fraction(song.get("Offset", "0")) + Fraction(metadata["delay"]) / 1000)
     data["Song"] = list(song.items())
@@ -356,8 +359,15 @@ def convert(text, song_id, duration_ms=None, *, stems):
         lines.append(f"\ttable.freeze({{ time = {decimal(time)}, beat = {decimal(beat)}, period = {decimal(period)} }}),")
     lines.extend(["}", "", "return table.freeze({", "\tid = id, durationSeconds = duration, looping = false,",
                   f"\ttitle = {json.dumps(title, ensure_ascii=False)},",
-                  f"\tartist = {json.dumps(artist, ensure_ascii=False)},",
-                  "\tstems = table.freeze({"])
+                  f"\tartist = {json.dumps(artist, ensure_ascii=False)},"])
+    genre = metadata.get("Genre", "").strip()
+    if genre:
+        lines.append(f"\tgenre = {json.dumps(genre, ensure_ascii=False)},")
+    instrumental = metadata.get("Instrumental", "").strip().lower()
+    if instrumental in {"true", "false", "1", "0", "yes", "no"}:
+        enabled = instrumental in {"true", "1", "yes"}
+        lines.append(f"\tinstrumental = {str(enabled).lower()},")
+    lines.append("\tstems = table.freeze({")
     for stem in STEMS:
         lines.append(f'\t\t{stem} = "rbxassetid://{stems[stem]}",')
     # Legacy metadata only. The live mixer consumes four channels.

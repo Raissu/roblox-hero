@@ -83,7 +83,7 @@ local function bandPanel(gui: ScreenGui)
 		body.BackgroundTransparency = 1
 		body.Visible = false
 		local role = label(body, titles[i], 0, 1, 84, 23, 13, T.Muted, T.Label)
-		local player = label(body, "", 85, 1, 126, 23, 15, T.Ivory, T.Label)
+		local player = label(body, "", 85, 1, 122, 23, 15, T.Ivory, T.Label)
 		player.TextTruncate = Enum.TextTruncate.AtEnd
 		local value = label(body, "", 209, 1, 74, 23, 14, T.Safety, T.Digits)
 		value.TextXAlignment = Enum.TextXAlignment.Right
@@ -158,7 +158,23 @@ function HighwayHUD.new(entries: { Engine.Occurrence }, offsets: Types.OffsetSet
 	label(title, string.upper(Lobby.Labels[instrument] .. "   /   " .. difficulty),
 		6, 31, 262, 23, 14, T.Safety, T.Digits, true)
 
-	local meter = frame(canvas, "Combo", 31, 488, 172, 98, T.Coal)
+	local function round(item: Frame)
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0.5, 0)
+		corner.Parent = item
+	end
+	local function rack(name: string, x: number, y: number, h: number): Frame
+		local body = frame(canvas, name, x, y, 172, h, T.Steel)
+		for _, dx in { 5, 159 } do
+			for _, dy in { 5, h - 13 } do
+				local bolt = frame(body, "Bolt", dx, dy, 8, 8, T.Muted)
+				round(bolt)
+				frame(bolt, "Slot", 1, 3, 6, 2, T.Coal).Rotation = -35
+			end
+		end
+		return body
+	end
+	local meter = rack("Combo", 31, 488, 98)
 	frame(meter, "Stripe", 0, 0, 172, 4, T.Safety)
 	local combo = label(meter, "0", 6, 9, 90, 52, 39, T.Ivory, T.Display, true)
 	combo.TextScaled = true
@@ -166,17 +182,34 @@ function HighwayHUD.new(entries: { Engine.Occurrence }, offsets: Types.OffsetSet
 	limit.MaxTextSize = 39
 	limit.Parent = combo
 	label(meter, "COMBO", 6, 59, 90, 23, 14, T.Muted, T.Label, true)
-	local box = frame(meter, "Multiplier", 102, 14, 60, 64, T.Safety)
-	local multiplier = label(box, "1x", 0, 0, 60, 64, 30, T.Coal, T.Display, true)
-	local progress = frame(meter, "Next", 10, 86, 152, 4, T.Rule)
+	local box = frame(meter, "Multiplier", 99, 14, 60, 60, T.Safety)
+	round(box)
+	local multiplier = label(box, "1x", 0, 0, 60, 60, 30, T.Coal, T.Display, true)
+	local progress = frame(meter, "Next", 17, 86, 138, 4, T.Rule)
 	local fill = frame(progress, "Fill", 0, 0, 0, 4, T.Safety)
 
-	local stats = frame(canvas, "Score", 797, 488, 172, 98, T.Coal)
-	frame(stats, "Stripe", 0, 0, 172, 4, T.Rust)
-	local points = label(stats, "000000", 5, 10, 162, 42, 33, T.Ivory, T.Digits, true)
-	local accuracy = label(stats, "PRECISÃO   —", 4, 55, 164, 31, 15, T.Muted, T.Label, true)
+	local dial = rack("RockMeter", 31, 354, 127)
+	local face = frame(dial, "Scale", 15, 14, 142, 81, T.Ivory)
+	for i = -12, 12 do
+		local angle = i * 5
+		local rad = math.rad(angle)
+		local tick = frame(face, "Tick", 71 + 62 * math.sin(rad), 74 - 62 * math.cos(rad),
+			4, if i % 3 == 0 then 13 else 8, if i < -4 then T.Rust elseif i > 4 then T.MeterGreen else T.Safety)
+		tick.AnchorPoint = Vector2.new(0.5, 0.5)
+		tick.Rotation = angle
+	end
+	local needle = frame(face, "Needle", 71, 74, 2, 2, T.Coal)
+	needle.AnchorPoint = Vector2.new(0.5, 0.5)
+	frame(needle, "Arm", 0, -64, 2, 64, T.Coal)
+	round(frame(face, "Hub", 65, 68, 12, 12, T.Coal))
+	label(dial, "ROCK METER", 16, 97, 140, 26, 14, T.Ivory, T.Display, true)
+	local target, last = 0, os.clock()
+	local stats = rack("Score", 797, 488, 98)
+	local display = frame(stats, "Display", 14, 12, 144, 43, T.Coal)
+	local points = label(display, "0000000", 0, 0, 144, 43, 30, T.Lanes[1], T.Digits, true)
+	local accuracy = label(stats, "PRECISÃO   —", 14, 56, 144, 28, 15, T.Muted, T.Label, true)
 	local result = frame(canvas, "Judgement", 778, 396, 191, 82, T.Coal)
-	local judgement = label(result, "", 0, 2, 191, 47, 30, T.Ivory, T.Display, true)
+	local judgement = label(result, "", 0, 2, 191, 44, 30, T.Ivory, T.Display, true)
 	local timing = label(result, "", 0, 47, 191, 26, 16, T.Muted, T.Digits, true)
 	local hideAt = 0
 	if practice then
@@ -187,6 +220,7 @@ function HighwayHUD.new(entries: { Engine.Occurrence }, offsets: Types.OffsetSet
 	end
 
 	local function feedback(hit: Types.HitJudgement, delta: number?, lane: number)
+		target = math.clamp(target + (if hit == "Miss" then -11 elseif hit == "Perfect" then 7 else 4), -60, 60)
 		if hit ~= "Miss" then
 			surface.Impact(lane, hit == "Perfect")
 		end
@@ -200,13 +234,14 @@ function HighwayHUD.new(entries: { Engine.Occurrence }, offsets: Types.OffsetSet
 	return table.freeze({
 		Reset = function()
 			result.Visible = false
-			points.Text = "000000"
+			points.Text = "0000000"
+			target, needle.Rotation = 0, 0
 			combo.Text = "0"
 			multiplier.Text = "1x"
 			fill.Size = UDim2.fromScale(0, 1)
 		end,
 		Reconcile = function(score: Lobby.Score, board: Lobby.Board)
-			points.Text = string.format("%06d", score.points)
+			points.Text = string.format("%07d", score.points)
 			combo.Text = tostring(score.combo)
 			multiplier.Text = tostring(score.multiplier) .. "x"
 			local ratio = if score.multiplier >= Config.MaxMultiplier then 1 else (score.combo % Config.ComboStep) / Config.ComboStep
@@ -218,6 +253,12 @@ function HighwayHUD.new(entries: { Engine.Occurrence }, offsets: Types.OffsetSet
 			if result.Visible and os.clock() >= hideAt then
 				result.Visible = false
 			end
+			local stamp = os.clock()
+			local delta = target - needle.Rotation
+			if delta ~= 0 then
+				needle.Rotation = if math.abs(delta) < 0.05 then target else target - delta * math.exp(-15 * (stamp - last))
+			end
+			last = stamp
 			surface.Render(now)
 		end,
 		Retire = surface.Retire,

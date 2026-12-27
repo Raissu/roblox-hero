@@ -44,7 +44,7 @@ local function road(canvas: Frame): Frame
 	for y = 0, line + 36 - 1, 4 do
 		local w = half * (far + (1 - far) * (y + 2) / line)
 		local strip = frame(track, "Deck", center - w, y, 2 * w, 4, T.Coal)
-		strip.BackgroundTransparency = 0.14
+		strip.BackgroundTransparency = 0.29
 	end
 	for i = 0, 5 do
 		local offset = (i - 2.5) * pitch

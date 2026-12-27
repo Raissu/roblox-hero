@@ -6,6 +6,7 @@ return table.freeze({
 	Ivory = Color3.fromHex("E8E1D2"),
 	Rust = Color3.fromHex("C73326"),
 	Safety = Color3.fromHex("F1B735"),
+	MeterGreen = Color3.fromHex("187343"),
 	Muted = Color3.fromHex("ADA99E"),
 	Rule = Color3.fromHex("494844"),
 	Lanes = table.freeze({

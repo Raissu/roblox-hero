@@ -10,13 +10,16 @@ local UI = require(script.Parent.Parent.Surface)
 local Engineer = require(script.Parent.EngineerHUD)
 local StageAndVoteHUD = {}
 
-function StageAndVoteHUD.new(send: Types.Send, view: Types.View, trigger: (string) -> ()): UI.Page
+function StageAndVoteHUD.new(send: Types.Send, view: Types.View, catalog: () -> (), trigger: (string, number?) -> ()): UI.Page
 	local playing = view.phase == "Playing"
 	local musician = playing and Types.Instrument(view.role) ~= nil
 	local canvas, cleanup = UI.new(true)
 	local engineer = if view.role == "Engineer" and view.clock and view.board and view.desk
 		then Engineer.new(canvas, view.clock, view.board.show, view.desk, view.mode == "Garage", trigger) else nil
 	UI.button(canvas, "SAIR", 924, 12, 148, 40, T.Rust, function() send("Leave") end)
+	if view.mode == "Garage" and not musician then
+		UI.button(canvas, "CATÁLOGO", 553, 12, 166, 40, T.Steel, catalog)
+	end
 	if view.role ~= "Audience" and view.mode ~= "Soundcheck" then
 		UI.button(canvas, "LIBERAR VAGA", 742, 12, 174, 40, T.Steel, function() send("Release") end)
 	end
@@ -57,10 +60,10 @@ function StageAndVoteHUD.new(send: Types.Send, view: Types.View, trigger: (strin
 		end
 		if #Catalog.Songs == 0 then
 			UI.text(header, "SEM FAIXAS", 395, 18, 106, 24, 14, T.Safety)
-		elseif voting or (view.host and view.phase == "Ready") then
+		elseif voting then
 			local cell = math.max(290, math.floor(873 / #Catalog.Songs))
 			local bar = UI.frame(canvas, "Setlist", 44, 548, 992, 58, T.Coal)
-			UI.text(bar, if voting then "VOTAR" else "TOCAR", 14, 8, 100, 42, 18, T.Safety, T.Display)
+			UI.text(bar, "VOTAR", 14, 8, 100, 42, 18, T.Safety, T.Display)
 			local list = Instance.new("ScrollingFrame")
 			list.Name = "Songs"
 			list.BackgroundTransparency = 1
@@ -73,10 +76,10 @@ function StageAndVoteHUD.new(send: Types.Send, view: Types.View, trigger: (strin
 			list.ScrollBarImageColor3 = T.Safety
 			list.Parent = bar
 			for i, song in Catalog.Songs do
-				local label = (if voting then tostring(view.votes[song.id] or 0) .. "  /  " else "") .. song.title .. "   /   " .. song.artist
+				local label = tostring(view.votes[song.id] or 0) .. "  /  " .. song.title .. "   /   " .. song.artist
 				local button = UI.button(list, label, (i - 1) * cell, 6, cell - 6, 46,
 					if view.vote == song.id then T.Safety else T.Steel, function()
-						send(if voting then "Vote" else "Play", song.id)
+						send("Vote", song.id)
 					end)
 				button.TextTruncate = Enum.TextTruncate.AtEnd
 			end

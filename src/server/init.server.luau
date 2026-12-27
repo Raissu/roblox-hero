@@ -85,17 +85,20 @@ end))
 local function send(player: Player, listings: { Types.Listing })
 	local joined = memberships[player]
 	local room = joined or stage
+	local seats: { [string]: string } = {}
 	local audience = 0
-	for _, role in room.members do
+	for member, role in room.members do
 		if role == "Audience" then
 			audience += 1
+		else
+			seats[role] = member.Name
 		end
 	end
 	local model = joined and arenas.Get(room)
 	local slots = model and model:FindFirstChild("StageSlots")
 	local engineer = slots and slots:FindFirstChild("Engineer")
 	local view: Types.View = {
-		difficulty = room.levels[player] or preferences[player] or "Medium",
+		seats = seats, difficulty = room.levels[player] or preferences[player] or "Medium",
 		desk = if engineer and engineer:IsA("BasePart") then engineer.CFrame else nil,
 		arena = if model then model.Name else nil,
 		mode = if joined then room.mode else nil,
@@ -199,22 +202,32 @@ cleanup:Add(net.Action.OnServerEvent:Connect(function(player: Player, action: st
 		and workspace:GetServerTimeNow() < room.endsAt then
 		room.votes[player] = value
 		dirty = true
-	elseif action == "Play" and value and Catalog.ById[value] and room.host == player and room.phase == "Ready" then
+	elseif action == "Play" and value and Catalog.ById[value] and room.mode == "Garage" then
+		if room.clock then
+			if room.song == value then
+				return
+			end
+			if workspace:GetServerTimeNow() < room.clock.start + 10 then
+				notice(player, "Aguarde 10 segundos de reprodução para trocar a faixa.")
+				return
+			end
+		end
 		Stage.play(room, value)
 		dirty = true
 	end
 end))
 
-cleanup:Add(net.Show.OnServerEvent:Connect(function(player: Player, session: string, action: string, ...: unknown)
-	if not limiter.Allow(player, "Show", 3, 5) or select("#", ...) ~= 0
-		or type(session) ~= "string" or type(action) ~= "string" or #action > 16 then
+cleanup:Add(net.Show.OnServerEvent:Connect(function(player: Player, session: string, action: string, db: number?, ...: unknown)
+	if not limiter.Allow(player, "Show", 12, 14) or select("#", ...) ~= 0
+		or type(session) ~= "string" or type(action) ~= "string" or #action > 16 or #session > 128
+		or (db ~= nil and type(db) ~= "number") then
 		return
 	end
 	local room = memberships[player]
 	if room then
 		local arena = arenas.Get(room)
 		if arena then
-			SoundTech.activate(room, arena, player, session, action)
+			SoundTech.activate(room, arena, player, session, action, db)
 		end
 	end
 end))
