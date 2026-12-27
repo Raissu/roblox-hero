@@ -10,6 +10,8 @@ local Cleanup = require(Shared.Util.Cleanup)
 local Net = require(Shared.Network.LobbyNet)
 local RateLimiter = require(script.Security.RateLimiter)
 local Stage = require(script.Services.StageService)
+local Arena = require(script.Services.ArenaService)
+local SoundTech = require(script.Services.SoundTechService)
 local Garage = require(script.Services.GarageService)
 
 local cleanup = Cleanup.new()
@@ -21,6 +23,30 @@ local creating: { [Player]: {} } = {}
 local root = Net.create()
 local net = Net.connect(root)
 cleanup:Add(root)
+
+local dirty = false
+local function assign(player: Player, role: Types.Role): boolean
+	local room = memberships[player]
+	if not room or room.mode == "Soundcheck" or not Stage.seat(room, player, role) then
+		return false
+	end
+	dirty = true
+	return true
+end
+
+local arenas: Arena.Service
+local function seat(player: Player, role: Types.Role)
+	if assign(player, role) then
+		arenas.Place(player)
+	else
+		net.Notice:FireClient(player, "Vaga indisponível nesta rodada.")
+	end
+end
+arenas = Arena.new(memberships, function(player, role)
+	if limiter.Allow(player, "Seat", 3, 3) then
+		seat(player, role)
+	end
+end)
 
 local function send(player: Player, listings: { Types.Listing })
 	local joined = memberships[player]
@@ -34,7 +60,12 @@ local function send(player: Player, listings: { Types.Listing })
 			seats[role] = other.DisplayName
 		end
 	end
+	local model = joined and arenas.Get(room)
+	local slots = model and model:FindFirstChild("StageSlots")
+	local engineer = slots and slots:FindFirstChild("Engineer")
 	local view: Types.View = {
+		desk = if engineer and engineer:IsA("BasePart") then engineer.CFrame else nil,
+		arena = if model then model.Name else nil,
 		mode = if joined then room.mode else nil,
 		name = room.name, phase = room.phase, song = room.song, endsAt = room.endsAt,
 		role = room.members[player] or "Audience", seats = seats, audience = audience,
@@ -47,11 +78,11 @@ local function send(player: Player, listings: { Types.Listing })
 	net.State:FireClient(player, view)
 end
 
-local dirty = false
 local function leave(player: Player)
 	local room = memberships[player]
 	if room then
 		garages.Remove(room, player)
+		arenas.Leave(room, player)
 		memberships[player] = nil
 		dirty = true
 	end
@@ -60,6 +91,7 @@ end
 local function join(player: Player, room: Stage.Room)
 	memberships[player] = room
 	room.members[player] = if room.mode == "Soundcheck" then "Guitar" else "Audience"
+	arenas.Place(player)
 	Stage.step(room, workspace:GetServerTimeNow())
 	dirty = true
 end
@@ -124,11 +156,7 @@ cleanup:Add(net.Action.OnServerEvent:Connect(function(player: Player, action: st
 			join(player, target)
 		end
 	elseif action == "Seat" and value and room.mode ~= "Soundcheck" then
-		if not Stage.seat(room, player, value :: Types.Role) then
-			notice(player, "Vaga indisponível nesta rodada.")
-			return
-		end
-		dirty = true
+		seat(player, value :: Types.Role)
 	elseif action == "Vote" and value and Catalog.ById[value] and room.phase == "Voting"
 		and workspace:GetServerTimeNow() < room.endsAt then
 		room.votes[player] = value
@@ -136,6 +164,20 @@ cleanup:Add(net.Action.OnServerEvent:Connect(function(player: Player, action: st
 	elseif action == "Play" and value and Catalog.ById[value] and room.host == player and room.phase == "Ready" then
 		Stage.play(room, value)
 		dirty = true
+	end
+end))
+
+cleanup:Add(net.Show.OnServerEvent:Connect(function(player: Player, session: string, action: string, ...: unknown)
+	if not limiter.Allow(player, "Show", 3, 5) or select("#", ...) ~= 0
+		or type(session) ~= "string" or type(action) ~= "string" or #action > 16 then
+		return
+	end
+	local room = memberships[player]
+	if room then
+		local arena = arenas.Get(room)
+		if arena then
+			SoundTech.activate(room, arena, player, session, action)
+		end
 	end
 end))
 
@@ -190,6 +232,7 @@ script.Destroying:Once(function()
 	cleanup:Destroy()
 	Stage.reset(stage)
 	garages.Destroy()
+	arenas.Destroy()
 	limiter.Destroy()
 	table.clear(memberships)
 	table.clear(creating)

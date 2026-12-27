@@ -7,12 +7,15 @@ local Catalog = require(Shared.Songs.Catalog)
 local T = require(script.Parent.Parent.DesignTokens)
 local UI = require(script.Parent.Parent.Surface)
 
+local Engineer = require(script.Parent.EngineerHUD)
 local StageAndVoteHUD = {}
 
-function StageAndVoteHUD.new(send: Types.Send, view: Types.View): UI.Page
+function StageAndVoteHUD.new(send: Types.Send, view: Types.View, trigger: (string) -> (), viewingArena: boolean, onToggle: (boolean) -> ()): UI.Page
 	local playing = view.phase == "Playing"
 	local musician = playing and view.role ~= "Audience" and view.role ~= "Engineer"
 	local canvas, cleanup = UI.new(playing)
+	local engineer = if view.role == "Engineer" and view.clock and view.board and view.desk
+		then Engineer.new(canvas, view.clock, view.board.show, view.desk, view.mode == "Garage", trigger) else nil
 	UI.button(canvas, "SAIR", 924, 12, 148, 40, T.Rust, function() send("Leave") end)
 	if musician and view.mode ~= "Soundcheck" then
 		UI.button(canvas, "PLATEIA", 774, 12, 144, 40, T.Steel, function() send("Seat", "Audience") end)
@@ -69,7 +72,7 @@ function StageAndVoteHUD.new(send: Types.Send, view: Types.View): UI.Page
 	end
 
 	local board = UI.frame(canvas, "Board", 0, if playing then 410 else 120, 524, if playing then 196 else 424, T.Coal)
-	board.Visible = not musician and (playing or view.phase == "Results")
+	board.Visible = not engineer and not musician and (playing or view.phase == "Results")
 	local title = if playing then Catalog.ById[view.song].title else "RESULTADO DA BANDA"
 	UI.text(board, title, 14, 5, 340, 42, 21, T.Ivory, T.Display)
 	local total = UI.text(board, "", 361, 5, 156, 42, 20, T.Safety, T.Digits)
@@ -84,6 +87,9 @@ function StageAndVoteHUD.new(send: Types.Send, view: Types.View): UI.Page
 		UI.text(canvas, if view.board then view.board.mvp else "—", 566, 308, 510, 80, 36, T.Ivory, T.Display)
 	end
 	local function update(data: Types.Board)
+		if engineer then
+			engineer.Update(data.show)
+		end
 		total.Text = tostring(data.total) .. " PTS"
 		local index = 0
 		for _, score in data.scores do
@@ -97,7 +103,34 @@ function StageAndVoteHUD.new(send: Types.Send, view: Types.View): UI.Page
 	if view.board then
 		update(view.board)
 	end
-	return { Board = update, Destroy = function() cleanup:Destroy() end }
+	if not playing and view.phase ~= "Results" then
+		local back = canvas.Parent :: Frame
+		local toggle: TextButton
+		local function display(hidden: boolean)
+			back.BackgroundTransparency = if hidden then 1 else 0
+			toggle.Text = if hidden then "VOLTAR" else "VER ARENA"
+			for _, item in canvas:GetChildren() do
+				if item:IsA("GuiObject") and item ~= toggle and item.Name ~= "SAIR" and item ~= board then
+					item.Visible = not hidden
+				end
+			end
+		end
+		toggle = UI.button(canvas, "VER ARENA", 924, 64, 148, 37, T.Steel, function()
+			viewingArena = not viewingArena
+			display(viewingArena)
+			onToggle(viewingArena)
+		end)
+		display(viewingArena)
+	end
+	return {
+		Board = update,
+		Destroy = function()
+			if engineer then
+				engineer.Destroy()
+			end
+			cleanup:Destroy()
+		end,
+	}
 end
 
 return table.freeze(StageAndVoteHUD)
