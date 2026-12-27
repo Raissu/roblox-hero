@@ -39,7 +39,8 @@ function ShowCameraController.new(canvas: Frame, clock: Types.Clock, arena: stri
 		button.Text = if fixed then "CAM: FIXA" else "CAM: SHOW"
 	end)
 	button.Text = if fixed then "CAM: FIXA" else "CAM: SHOW"
-	cleanup:Add(button)
+	local motion = UI.layer({ button })
+	motion.Show()
 	local function choose()
 		partner = nil
 		for _, key in { "Guitar", "Bass", "Drums", "Vocals" } do
@@ -99,6 +100,10 @@ function ShowCameraController.new(canvas: Frame, clock: Types.Clock, arena: stri
 		Update = function(seats: { [string]: string }) roster = seats end,
 		Destroy = function()
 			cleanup:Destroy()
+			motion.Close(function()
+				motion.Destroy()
+				button:Destroy()
+			end)
 			if started and workspace.CurrentCamera == camera then
 				camera.CFrame, camera.Focus = original, focus
 				camera.FieldOfView = fov

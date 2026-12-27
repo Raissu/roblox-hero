@@ -13,17 +13,18 @@ function DifficultyHUD.new(canvas: Frame, remote: RemoteEvent)
 	local cleanup = Cleanup.new()
 	local panel = UI.frame(canvas, "Difficulty", 266, 354, 548, 158, T.Coal)
 	cleanup:Add(panel)
-	panel.Visible = false
+	UI.finish(panel)
+	local motion = UI.layer({ panel })
 	UI.frame(panel, "Stripe", 0, 0, 548, 5, T.Rust)
-	local title = UI.text(panel, "", 18, 12, 434, 36, 23, T.Ivory, T.Display)
+	local title = UI.header(panel, "", 2, 10, 430, 38, 22)
 	UI.text(panel, "ENTER   /   CONFIRMAR DESTAQUE", 18, 118, 455, 26, 14, T.Muted, T.Digits)
 	local buttons: { TextButton } = {}
 	local token = 0
 	local preferred: Types.Difficulty = "Medium"
 
 	local function choose(level: Types.Difficulty?)
-		if panel.Visible then
-			panel.Visible = false
+		if motion.IsOpen() then
+			motion.Hide()
 			remote:FireServer(token, level)
 		end
 	end
@@ -37,7 +38,7 @@ function DifficultyHUD.new(canvas: Frame, remote: RemoteEvent)
 	end
 	local keys = { Enum.KeyCode.One, Enum.KeyCode.Two, Enum.KeyCode.Three }
 	cleanup:Add(Input.InputBegan:Connect(function(input, processed)
-		if processed or not panel.Visible or Input:GetFocusedTextBox() then
+		if processed or not motion.IsOpen() or Input:GetFocusedTextBox() then
 			return
 		end
 		local i = table.find(keys, input.KeyCode)
@@ -57,17 +58,18 @@ function DifficultyHUD.new(canvas: Frame, remote: RemoteEvent)
 			button.BackgroundColor3 = if selected then T.Safety else T.Steel
 			button.TextColor3 = if selected then T.Coal else T.Ivory
 		end
-		panel.Visible = true
+		motion.Show()
 		task.delay(math.max(0, expires - workspace:GetServerTimeNow()), function()
 			if token == id then
-				panel.Visible = false
+				motion.Hide()
 			end
 		end)
 	end))
 	return table.freeze({
-		Close = function() panel.Visible = false end,
+		Close = function() motion.Hide() end,
 		Destroy = function()
 			token = 0
+			motion.Destroy()
 			cleanup:Destroy()
 		end,
 	})
