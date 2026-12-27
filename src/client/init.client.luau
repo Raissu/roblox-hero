@@ -130,7 +130,7 @@ local browsing = false
 local pageName = ""
 local current: Types.View? = nil
 
-local notifications, notices = UI.new(true)
+local notifications, notices = UI.new(true, true)
 local feedback = Feedback.new(net.Judgement)
 local camera: typeof(Camera.new(notifications, {} :: Types.Clock, "", "Guitar"))? = nil
 local songs = SongList.new(notifications, send)
@@ -159,9 +159,12 @@ local function show(view: Types.View)
 		effects.Reset()
 	end
 
+	if camera then camera.Update(view.seats) end
 	local name = if view.mode then "Room" elseif browsing then "Browser" else "Menu"
 	local previous = page
-	if previous and name == pageName and previous.Update then
+	local sameRoom = prior and prior.role == view.role and prior.phase == view.phase
+		and prior.arena == view.arena and (not clock or (prior.clock and prior.clock.id == clock.id))
+	if previous and name == pageName and previous.Update and (name ~= "Room" or sameRoom) then
 		previous.Update(view)
 		return
 	end
@@ -187,7 +190,7 @@ local function show(view: Types.View)
 		page = Menu.new(send, navigate)
 	end
 	if clock and view.arena and Types.Instrument(view.role) and view.mode ~= "Soundcheck" then
-		local active = camera or Camera.new(notifications, clock, view.arena, view.role)
+		local active = Camera.new(notifications, clock, view.arena, view.role)
 		camera = active
 		active.Update(view.seats)
 	end
@@ -206,17 +209,18 @@ local banner = UI.text(notifications, "", 200, 562, 680, 54, 18, T.Ivory)
 banner.TextXAlignment = Enum.TextXAlignment.Center
 banner.BackgroundColor3 = T.Rust
 banner.BackgroundTransparency = 0
-banner.Visible = false
+UI.finish(banner)
+local noticeMotion = UI.layer({ banner })
 banner.ZIndex = 4
 local serial = 0
 cleanup:Add(net.Notice.OnClientEvent:Connect(function(message: string)
 	serial += 1
 	local id = serial
 	banner.Text = message
-	banner.Visible = true
+	noticeMotion.Show()
 	task.delay(3, function()
 		if serial == id then
-			banner.Visible = false
+			noticeMotion.Hide()
 		end
 	end)
 end))
@@ -247,6 +251,7 @@ script.Destroying:Once(function()
 	if camera then camera.Destroy() end
 	feedback.Destroy()
 	songs.Destroy()
+	noticeMotion.Destroy()
 	notices:Destroy()
 	if page then
 		page.Destroy()

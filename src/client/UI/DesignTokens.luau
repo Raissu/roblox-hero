@@ -1,6 +1,10 @@
 --!strict
 
 return table.freeze({
+	Metal = Color3.fromHex("A49F94"),
+	Radius = 5,
+	EdgeAlpha = 0.66,
+	Motion = table.freeze({ Enter = 0.24, Exit = 0.18, Press = 0.18, Lift = 10 }),
 	Coal = Color3.fromHex("111111"),
 	Steel = Color3.fromHex("242424"),
 	Ivory = Color3.fromHex("E8E1D2"),

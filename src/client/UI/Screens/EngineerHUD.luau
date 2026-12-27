@@ -23,13 +23,14 @@ function EngineerHUD.new(canvas: Frame, clock: Types.Clock, show: Types.Show, de
 		* CFrame.Angles(math.rad(if garage then -3 else 5), 0, 0)
 	camera.Focus = camera.CFrame * CFrame.new(0, 0, if garage then -30 else -68)
 	local panel = UI.frame(canvas, "EngineerHUD", 66, 335, 948, 270, T.Coal)
-	cleanup:Add(panel)
+	UI.finish(panel)
 	UI.frame(panel, "Rail", 0, 0, 948, 4, T.Safety)
-	UI.text(panel, "FOH   /   MIX DAS CAIXAS", 16, 9, 300, 32, 18, T.Ivory, T.Display)
+	UI.header(panel, "FOH   /   MIX DAS CAIXAS", 0, 7, 320, 34, 18)
 	UI.text(panel, "FX   /   SALA", 480, 9, 195, 32, 16, T.Muted, T.Digits)
 	local points = UI.text(panel, "", 690, 9, 242, 32, 17, T.Safety, T.Digits)
 	points.TextXAlignment = Enum.TextXAlignment.Right
 	local dmx = UI.frame(panel, "DMX", 0, -62, 948, 58, T.Coal)
+	UI.finish(dmx)
 	UI.text(dmx, "DMX", 14, 8, 58, 42, 17, T.Safety, T.Display)
 	local selectors: { [string]: TextButton } = {}
 	local function selectMode(key: string, title: string, x: number, width: number)
@@ -53,6 +54,7 @@ function EngineerHUD.new(canvas: Frame, clock: Types.Clock, show: Types.Show, de
 	local labels = { "GUITARRA", "BAIXO", "BATERIA", "BASE" }
 	for i, channel in Config.Channels do
 		local strip = UI.frame(panel, channel, 14 + (i - 1) * 114, 46, 108, 210, T.Steel)
+		UI.finish(strip)
 		local title = UI.text(strip, labels[i], 0, 4, 108, 24, 14, T.Ivory, T.Display)
 		title.TextXAlignment = Enum.TextXAlignment.Center
 		local value = UI.text(strip, "", 0, 28, 108, 24, 16, T.Lanes[1], T.Digits)
@@ -96,6 +98,7 @@ function EngineerHUD.new(canvas: Frame, clock: Types.Clock, show: Types.Show, de
 	local names = { "PIROTECNIA", "JATOS CO2", "STROBE" }
 	for i, key in { "PYRO_BURST", "CO2_BLAST", "STROBE_PULSE" } do
 		local strip = UI.frame(panel, key, 480 + (i - 1) * 153, 108, 146, 148, T.Steel)
+		UI.finish(strip)
 		local track = UI.frame(strip, "Track", 9, 12, 128, 7, T.Coal)
 		meters[key] = UI.frame(track, "Level", 0, 0, 128, 7, T.Safety)
 		states[key] = UI.text(strip, "", 10, 27, 126, 30, 15, T.Ivory, T.Digits)

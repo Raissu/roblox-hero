@@ -10,6 +10,7 @@ local ModeSelectHUD = {}
 -- Serigrafia do palco: treliças, refletores e torres laterais.
 local function festival(card: Frame)
 	local art = UI.frame(card, "Festival", 0, 0, 520, 198, T.Rust)
+	UI.finish(art)
 	art.ClipsDescendants = true
 	for i = 0, 9 do
 		local beam = UI.frame(art, "Beam", 84 + i * 39, 10, 6, 202, T.Ivory)
@@ -35,6 +36,7 @@ end
 
 local function garage(card: Frame)
 	local art = UI.frame(card, "Garage", 0, 0, 520, 198, T.Safety)
+	UI.finish(art)
 	for i = 1, 12 do
 		UI.frame(art, "Shutter", 0, 15 * i, 520, 2, T.Coal).BackgroundTransparency = 0.72
 	end
@@ -54,18 +56,21 @@ local function garage(card: Frame)
 end
 
 function ModeSelectHUD.new(send: Types.Send, browse: () -> ()): UI.Page
-	local canvas, cleanup = UI.new(false)
-	UI.text(canvas, "BLOX", 0, 12, 175, 76, 56, T.Ivory, T.Display)
-	UI.text(canvas, "HERO", 167, 12, 190, 76, 56, T.Rust, T.Display)
+	local canvas, _, close = UI.new(false)
+	UI.text(canvas, "BLOX", 0, 12, 166, 76, 56, T.Ivory, T.Display)
+	UI.text(canvas, "HERO", 175, 12, 190, 76, 56, T.Rust, T.Display)
+	UI.frame(canvas, "Separator", 0, 96, 1080, 1, T.Rule)
+	UI.frame(canvas, "Signal", 0, 95, 52, 3, T.Safety)
 	UI.button(canvas, "SOUNDCHECK", 881, 29, 199, 46, T.Steel, function() send("Soundcheck") end)
 	local function card(x: number, name: string, title: string, accent: Color3, click: () -> ())
 		local body = UI.frame(canvas, name, x, 118, 520, 460, T.Steel)
-		UI.text(body, title, 24, 216, 470, 28, 16, accent)
+		UI.text(body, title, 24, 214, 401, 26, 16, if x == 0 then T.Lanes[2] else accent)
+		UI.text(body, if x == 0 then "01" else "02", 471, 214, 36, 26, 16, T.Muted, T.Digits)
 		UI.text(body, name, 21, 243, 485, 73, 58, T.Ivory, T.Display)
 		local status = UI.text(body, "", 25, 319, 470, 30, 16, T.Ivory, T.Digits)
 		local action = UI.button(body, if x == 0 then "ENTRAR NO EVENTO     →" else "EXPLORAR GARAGENS     →",
 			24, 378, 472, 58, accent, click)
-		local cover = UI.button(body, "", 0, 0, 520, 372, T.Steel, click)
+		local cover = UI.button(body, "", 0, 0, 520, 372, T.Steel, click, body)
 		cover.BackgroundTransparency = 1
 		cover.ZIndex = action.ZIndex + 1
 		return body, status
@@ -82,7 +87,7 @@ function ModeSelectHUD.new(send: Types.Send, browse: () -> ()): UI.Page
 			eventText.Text = string.format("%s   /   %d na plateia", status, view.audience)
 			roomText.Text = string.format("%d salas públicas   /   Convite privado", #view.public)
 		end,
-		Destroy = function() cleanup:Destroy() end,
+		Destroy = close,
 	}
 end
 

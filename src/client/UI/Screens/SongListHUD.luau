@@ -65,16 +65,17 @@ function SongListHUD.new(canvas: Frame, send: Types.Send)
 	local confirm = false
 	local root = UI.frame(canvas, "SongList", 0, 0, 1080, 620, T.Coal)
 	cleanup:Add(root)
-	root.Visible = false
+	local motion = UI.layer({ root })
+	UI.finish(root)
 	root.Active = true
 	root.ZIndex = 3
 	UI.frame(root, "Rail", 0, 0, 1080, 5, T.Safety)
-	UI.text(root, "SONG LIST", 24, 15, 223, 46, 32, T.Ivory, T.Display)
+	UI.header(root, "SONG LIST", 8, 13, 236, 48, 32)
 	UI.text(root, "GARAGEM   /   CATÁLOGO", 247, 18, 410, 40, 16, T.Safety, T.Digits)
 	local search = Instance.new("TextBox")
 	local function close()
 		if search:IsFocused() then search:ReleaseFocus() end
-		root.Visible = false
+		motion.Hide()
 		confirm = false
 	end
 	UI.button(root, "FECHAR", 932, 16, 126, 42, T.Rule, close)
@@ -91,6 +92,7 @@ function SongListHUD.new(canvas: Frame, send: Types.Send)
 	search.Position = UDim2.fromOffset(22, 77)
 	search.Size = UDim2.fromOffset(408, 49)
 	search.Parent = root
+	UI.finish(search)
 	local tabs = UI.frame(root, "Filters", 442, 73, 621, 57, T.Coal)
 	layout(tabs, true, 6)
 	local buttons: { TextButton } = {}
@@ -113,6 +115,7 @@ function SongListHUD.new(canvas: Frame, send: Types.Send)
 	UI.text(root, "PISTAS", 565, 137, 106, 30, 14, T.Muted, T.Digits)
 	local empty = UI.text(list, "Nenhuma faixa encontrada.", 0, 0, 600, 60, 18, T.Muted)
 	local details = UI.frame(root, "Details", 710, 147, 348, 451, T.Steel)
+	UI.finish(details)
 	local style = UI.text(details, "", 17, 12, 314, 24, 14, T.Safety, T.Digits)
 	local title = UI.text(details, "", 17, 38, 314, 37, 23, T.Ivory, T.Display)
 	local artist = UI.text(details, "", 17, 76, 314, 25, 17, T.Ivory)
@@ -153,7 +156,7 @@ function SongListHUD.new(canvas: Frame, send: Types.Send)
 	end
 	local function refresh()
 		local view = current
-		if not view or not root.Visible then return end
+		if not view or not motion.IsOpen() then return end
 		local query = string.lower(search.Text)
 		local first: Catalog.Song? = nil
 		local order = math.huge
@@ -228,7 +231,7 @@ function SongListHUD.new(canvas: Frame, send: Types.Send)
 	end
 	local function open()
 		if current and current.mode == "Garage" then
-			root.Visible = true
+			motion.Show()
 			refresh()
 		end
 	end
@@ -267,7 +270,10 @@ function SongListHUD.new(canvas: Frame, send: Types.Send)
 			end
 			if view.mode ~= "Garage" then close() else refresh() end
 		end,
-		Destroy = function() cleanup:Destroy() end,
+		Destroy = function()
+			motion.Destroy()
+			cleanup:Destroy()
+		end,
 	})
 end
 

@@ -21,11 +21,12 @@ local function field(parent: Frame, name: string, hint: string, x: number, y: nu
 	input.Size = UDim2.fromOffset(width, 52)
 	input.Position = UDim2.fromOffset(x, y)
 	input.Parent = parent
+	UI.finish(input)
 	return input
 end
 
 function GarageBrowserHUD.new(send: Types.Send, back: () -> ()): UI.Page
-	local canvas, cleanup = UI.new(false)
+	local canvas, _, close = UI.new(false)
 	UI.text(canvas, "GARAGENS", 0, 28, 720, 70, 52, T.Ivory, T.Display)
 	UI.button(canvas, "VOLTAR", 928, 42, 152, 48, T.Steel, back)
 	UI.text(canvas, "SALAS PÚBLICAS", 0, 126, 470, 34, 17, T.Safety)
@@ -38,22 +39,24 @@ function GarageBrowserHUD.new(send: Types.Send, back: () -> ()): UI.Page
 	list.Size = UDim2.fromOffset(705, 405)
 	list.Parent = canvas
 	local side = UI.frame(canvas, "Invite", 740, 172, 340, 212, T.Steel)
-	UI.text(side, "CONVITE PRIVADO", 20, 16, 299, 36, 21, T.Ivory, T.Display)
+	UI.finish(side)
+	UI.header(side, "CONVITE PRIVADO", 4, 14, 330, 38, 21)
 	local code = field(side, "Code", "Código de 6 caracteres", 20, 64, 300)
 	UI.button(side, "ENTRAR COM CÓDIGO", 20, 136, 300, 54, T.Ivory, function()
 		send("Join", (code.Text:gsub("%s", "")):upper())
 	end)
 
-	local modal = UI.frame(canvas, "Create", 0, 0, 1080, 620, T.Coal)
+	local modal = UI.frame(canvas, "Create", -3, 0, 1086, 620, T.Coal)
 	modal.ZIndex = 5
 	modal.Active = true
-	modal.Visible = false
+	local motion = UI.layer({ modal })
 	UI.button(canvas, "+   CRIAR GARAGEM", 740, 412, 340, 66, T.Safety, function()
-		modal.Visible = true
+		motion.Show()
 	end)
-	local form = UI.frame(modal, "Form", 260, 70, 560, 452, T.Steel)
+	local form = UI.frame(modal, "Form", 263, 70, 560, 452, T.Steel)
 	UI.frame(form, "Stripe", 0, 0, 560, 7, T.Safety)
-	UI.text(form, "NOVA GARAGEM", 28, 28, 470, 52, 34, T.Ivory, T.Display)
+	UI.finish(form)
+	UI.header(form, "NOVA GARAGEM", 12, 26, 524, 54, 34)
 	local name = field(form, "NameInput", "Nome da sala (opcional)", 28, 102, 504)
 	local private = false
 	local limit = 6
@@ -71,29 +74,50 @@ function GarageBrowserHUD.new(send: Types.Send, back: () -> ()): UI.Page
 			total.Text = tostring(limit)
 		end)
 	end
-	UI.button(form, "CANCELAR", 28, 356, 190, 60, T.Coal, function() modal.Visible = false end)
+	UI.button(form, "CANCELAR", 28, 356, 190, 60, T.Coal, function() motion.Hide() end)
 	UI.button(form, "CRIAR SALA", 234, 356, 298, 60, T.Safety, function()
 		send("Create", name.Text, limit, private)
 	end)
 
+	local empty = UI.text(list, "Nenhuma sala aberta. Crie a primeira garagem.", 0, 0, 678, 72, 20, T.Muted)
+	local function makeRow(id: string, name: string)
+		local row = UI.frame(list, "Room", 2, 0, 690, 74, T.Steel)
+		UI.finish(row)
+		UI.text(row, name, 15, 0, 370, 74, 21, T.Ivory)
+		local count = UI.text(row, "", 390, 0, 110, 74, 18, T.Muted, T.Digits)
+		local enter = UI.button(row, "ENTRAR", 528, 12, 150, 50, T.Safety, function() send("Join", id) end)
+		return { body = row, count = count, enter = enter }
+	end
+	local rows: { [string]: typeof(makeRow("", "")) } = {}
 	local function update(view: Types.View)
-		list:ClearAllChildren()
 		list.CanvasSize = UDim2.fromOffset(0, #view.public * 83)
-		if #view.public == 0 then
-			UI.text(list, "Nenhuma sala aberta. Crie a primeira garagem.", 0, 0, 678, 72, 20, T.Muted)
-		end
+		empty.Visible = #view.public == 0
+		local present: { [string]: boolean } = {}
 		for i, room in view.public do
-			local row = UI.frame(list, "Room", 0, (i - 1) * 83, 690, 74, T.Steel)
-			UI.text(row, room.name, 15, 0, 370, 74, 21, T.Ivory)
-			UI.text(row, string.format("%d / %d", room.count, room.limit), 390, 0, 110, 74, 18, T.Muted, T.Digits)
-			if room.count < room.limit then
-				UI.button(row, "ENTRAR", 528, 12, 150, 50, T.Safety, function() send("Join", room.id) end)
-			else
-				UI.text(row, "LOTADA", 544, 0, 140, 74, 16, T.Muted)
+			present[room.id] = true
+			local row = rows[room.id] or makeRow(room.id, room.name)
+			rows[room.id] = row
+			row.body.Position = UDim2.fromOffset(2, 2 + (i - 1) * 83)
+			row.count.Text = string.format("%d / %d", room.count, room.limit)
+			local full = room.count >= room.limit
+			row.enter.Interactable = not full
+			row.enter.Text = if full then "LOTADA" else "ENTRAR"
+			row.enter.BackgroundColor3 = if full then T.Muted else T.Safety
+		end
+		for id, row in rows do
+			if not present[id] then
+				row.body:Destroy()
+				rows[id] = nil
 			end
 		end
 	end
-	return { Update = update, Destroy = function() cleanup:Destroy() end }
+	return {
+		Update = update,
+		Destroy = function()
+			motion.Destroy()
+			close()
+		end,
+	}
 end
 
 return table.freeze(GarageBrowserHUD)

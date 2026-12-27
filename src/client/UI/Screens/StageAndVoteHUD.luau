@@ -13,7 +13,7 @@ local StageAndVoteHUD = {}
 function StageAndVoteHUD.new(send: Types.Send, view: Types.View, catalog: () -> (), trigger: (string, number?) -> ()): UI.Page
 	local playing = view.phase == "Playing"
 	local musician = playing and Types.Instrument(view.role) ~= nil
-	local canvas, cleanup = UI.new(true)
+	local canvas, cleanup, close = UI.new(true)
 	local engineer = if view.role == "Engineer" and view.clock and view.board and view.desk
 		then Engineer.new(canvas, view.clock, view.board.show, view.desk, view.mode == "Garage", trigger) else nil
 	UI.button(canvas, "SAIR", 924, 12, 148, 40, T.Rust, function() send("Leave") end)
@@ -26,16 +26,19 @@ function StageAndVoteHUD.new(send: Types.Send, view: Types.View, catalog: () -> 
 	local voting = view.phase == "Voting"
 	local results = view.phase == "Results"
 	local scoreLabel: TextLabel? = nil
+	local subtitle: TextLabel? = nil
+	local ballots: { [string]: TextButton } = {}
 	if not musician then
 		local header = UI.frame(canvas, "Header", 8, 12, 505, 62, T.Coal)
+		UI.finish(header)
 		UI.frame(header, "Stripe", 0, 0, 5, 62, T.Rust)
-		local caption = if view.code then "CÓDIGO  " .. view.code else tostring(view.count) .. " NO LOCAL"
-		UI.text(header, if view.phase == "WaitingForBand" then "AGUARDANDO MÚSICOS" else string.upper(view.name), 16, 3, 380, 30, 20, T.Ivory, T.Display)
-		UI.text(header, caption .. "    /    " .. Types.Labels[view.role], 16, 32, 380, 24, 15, T.Safety, T.Digits)
+		UI.header(header, if view.phase == "WaitingForBand" then "AGUARDANDO MÚSICOS" else string.upper(view.name), 0, 1, 403, 30, 20)
+		subtitle = UI.text(header, "", 16, 32, 380, 24, 15, T.Safety, T.Digits)
 		if view.role == "Vocals" then
 			-- A voz espacial padrão do avatar mantém as permissões e o mute do Roblox.
 			local singer = game:GetService("Players").LocalPlayer
 			local strip = UI.frame(canvas, "LiveMic", 8, 78, 505, 34, T.Coal)
+			UI.finish(strip)
 			local status = UI.text(strip, "", 16, 0, 480, 34, 15, T.Ivory, T.Digits)
 			local function updateMic()
 				local input = singer:FindFirstChildOfClass("AudioDeviceInput")
@@ -63,6 +66,7 @@ function StageAndVoteHUD.new(send: Types.Send, view: Types.View, catalog: () -> 
 		elseif voting then
 			local cell = math.max(290, math.floor(873 / #Catalog.Songs))
 			local bar = UI.frame(canvas, "Setlist", 44, 548, 992, 58, T.Coal)
+			UI.finish(bar)
 			UI.text(bar, "VOTAR", 14, 8, 100, 42, 18, T.Safety, T.Display)
 			local list = Instance.new("ScrollingFrame")
 			list.Name = "Songs"
@@ -76,15 +80,15 @@ function StageAndVoteHUD.new(send: Types.Send, view: Types.View, catalog: () -> 
 			list.ScrollBarImageColor3 = T.Safety
 			list.Parent = bar
 			for i, song in Catalog.Songs do
-				local label = tostring(view.votes[song.id] or 0) .. "  /  " .. song.title .. "   /   " .. song.artist
-				local button = UI.button(list, label, (i - 1) * cell, 6, cell - 6, 46,
-					if view.vote == song.id then T.Safety else T.Steel, function()
+				local button = UI.button(list, "", (i - 1) * cell + 1, 6, cell - 7, 46, T.Steel, function()
 						send("Vote", song.id)
 					end)
-				button.TextTruncate = Enum.TextTruncate.AtEnd
+				button.Name = song.id
+				ballots[song.id] = button
 			end
 		elseif (playing and not engineer) or results then
 			local panel = UI.frame(canvas, "Board", 8, 535, 505, 70, T.Coal)
+			UI.finish(panel)
 			UI.text(panel, Catalog.ById[view.song].title, 14, 4, 316, 32, 20, T.Ivory, T.Display)
 			scoreLabel = UI.text(panel, "", 339, 4, 162, 32, 19, T.Safety, T.Digits)
 			local detail = if results and view.board then "MVP   /   " .. view.board.mvp
@@ -101,16 +105,27 @@ function StageAndVoteHUD.new(send: Types.Send, view: Types.View, catalog: () -> 
 			scoreLabel.Text = tostring(data.total) .. " PTS"
 		end
 	end
-	if view.board then
-		update(view.board)
+	local function refresh(data: Types.View)
+		if subtitle then
+			local caption = if data.code then "CÓDIGO  " .. data.code else tostring(data.count) .. " NO LOCAL"
+			subtitle.Text = caption .. "    /    " .. Types.Labels[data.role]
+		end
+		for id, button in ballots do
+			local song = Catalog.ById[id]
+			button.Text = tostring(data.votes[id] or 0) .. "  /  " .. song.title .. "   /   " .. song.artist
+			button.BackgroundColor3 = if data.vote == id then T.Safety else T.Steel
+			button.TextColor3 = if data.vote == id then T.Coal else T.Ivory
+		end
+		if data.board then update(data.board) end
 	end
 	return {
+		Update = refresh,
 		Board = update,
 		Destroy = function()
 			if engineer then
 				engineer.Destroy()
 			end
-			cleanup:Destroy()
+			close()
 		end,
 	}
 end

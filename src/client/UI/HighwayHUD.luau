@@ -11,7 +11,9 @@ local Engine = require(script.Parent.Parent.Rhythm.NoteTrackEngine)
 local T = require(script.Parent.DesignTokens)
 
 local HighwaySurface = require(script.Parent.HighwaySurface)
-local frame = require(script.Parent.Surface).frame
+local UI = require(script.Parent.Surface)
+local Motion = require(script.Parent.Components.UIAnimator)
+local frame = UI.frame
 
 local HighwayHUD = {}
 
@@ -47,6 +49,7 @@ local function calibration(panel: Frame, cleanup: Cleanup.Cleanup, offsets: Type
 			button.Position = UDim2.fromOffset(16 + (index - 1) * 158, y + 30)
 			button.Size = UDim2.fromOffset(44, 40)
 			button.Parent = panel
+			Motion.button(button)
 			cleanup:Add(button.Activated:Connect(function()
 				local current = if key == "audioOffsetMs" then offsets.audioOffsetMs else offsets.visualOffsetMs
 				local nextValue = math.clamp(current + direction * Config.OffsetStepMs, -Config.MaxOffsetMs, Config.MaxOffsetMs)
@@ -69,6 +72,7 @@ local function bandPanel(gui: ScreenGui)
 	local panel = frame(gui, "Band", 18, 72, 307, 58, T.Coal)
 	local size = Instance.new("UIScale")
 	size.Parent = panel
+	UI.finish(panel)
 	panel.BackgroundTransparency = 0.08
 	frame(panel, "Live", 12, 15, 8, 8, T.Rust)
 	label(panel, "BANDA AO VIVO", 28, 7, 151, 24, 15, T.Ivory, T.Display)
@@ -120,7 +124,7 @@ local function bandPanel(gui: ScreenGui)
 		end
 		panel.Size = UDim2.fromOffset(307, 46 + count * 39)
 	end
-	return size, update
+	return size, update, panel
 end
 
 function HighwayHUD.new(entries: { Engine.Occurrence }, offsets: Types.OffsetSettings, instrument: string,
@@ -140,7 +144,8 @@ function HighwayHUD.new(entries: { Engine.Occurrence }, offsets: Types.OffsetSet
 	canvas.Position = UDim2.fromScale(0.5, 0.5)
 	local scale = Instance.new("UIScale")
 	scale.Parent = canvas
-	local bandScale, updateBand = bandPanel(gui)
+	local bandScale, updateBand, band = bandPanel(gui)
+	local motion = Motion.layer({ canvas, band })
 	local function resize()
 		local size = gui.AbsoluteSize
 		scale.Scale = math.min(size.X / 1030, size.Y / 660)
@@ -152,11 +157,12 @@ function HighwayHUD.new(entries: { Engine.Occurrence }, offsets: Types.OffsetSet
 	local song = Catalog.ById[trackId]
 	local surface = HighwaySurface.new(canvas, entries, offsets, song.tempo, song.durationSeconds)
 	local title = frame(canvas, "NowPlaying", 363, 9, 274, 63, T.Coal)
+	UI.finish(title)
 	frame(title, "Edge", 0, 60, 274, 3, T.Rust)
-	local songName = label(title, song.title, 10, 3, 254, 29, 21, T.Ivory, T.Display, true)
+	local songName = label(title, song.title, 10, 2, 254, 27, 21, T.Ivory, T.Display, true)
 	songName.TextTruncate = Enum.TextTruncate.AtEnd
 	label(title, string.upper(Lobby.Labels[instrument] .. "   /   " .. difficulty),
-		6, 31, 262, 23, 14, T.Safety, T.Digits, true)
+		6, 32, 262, 23, 14, T.Safety, T.Digits, true)
 
 	local function round(item: Frame)
 		local corner = Instance.new("UICorner")
@@ -165,6 +171,7 @@ function HighwayHUD.new(entries: { Engine.Occurrence }, offsets: Types.OffsetSet
 	end
 	local function rack(name: string, x: number, y: number, h: number): Frame
 		local body = frame(canvas, name, x, y, 172, h, T.Steel)
+		UI.finish(body)
 		for _, dx in { 5, 159 } do
 			for _, dy in { 5, h - 13 } do
 				local bolt = frame(body, "Bolt", dx, dy, 8, 8, T.Muted)
@@ -176,12 +183,12 @@ function HighwayHUD.new(entries: { Engine.Occurrence }, offsets: Types.OffsetSet
 	end
 	local meter = rack("Combo", 31, 488, 98)
 	frame(meter, "Stripe", 0, 0, 172, 4, T.Safety)
-	local combo = label(meter, "0", 6, 9, 90, 52, 39, T.Ivory, T.Display, true)
+	local combo = label(meter, "0", 6, 8, 90, 48, 39, T.Ivory, T.Display, true)
 	combo.TextScaled = true
 	local limit = Instance.new("UITextSizeConstraint")
 	limit.MaxTextSize = 39
 	limit.Parent = combo
-	label(meter, "COMBO", 6, 59, 90, 23, 14, T.Muted, T.Label, true)
+	label(meter, "COMBO", 6, 60, 90, 22, 14, T.Muted, T.Label, true)
 	local box = frame(meter, "Multiplier", 99, 14, 60, 60, T.Safety)
 	round(box)
 	local multiplier = label(box, "1x", 0, 0, 60, 60, 30, T.Coal, T.Display, true)
@@ -209,13 +216,16 @@ function HighwayHUD.new(entries: { Engine.Occurrence }, offsets: Types.OffsetSet
 	local points = label(display, "0000000", 0, 0, 144, 43, 30, T.Lanes[1], T.Digits, true)
 	local accuracy = label(stats, "PRECISÃO   —", 14, 56, 144, 28, 15, T.Muted, T.Label, true)
 	local result = frame(canvas, "Judgement", 778, 396, 191, 82, T.Coal)
+	result.Visible = false
+	UI.finish(result)
 	local judgement = label(result, "", 0, 2, 191, 44, 30, T.Ivory, T.Display, true)
 	local timing = label(result, "", 0, 47, 191, 26, 16, T.Muted, T.Digits, true)
 	local hideAt = 0
 	if practice then
 		local panel = frame(canvas, "Soundcheck", 755, 114, 234, 240, T.Steel)
+		UI.finish(panel)
 		frame(panel, "Stripe", 0, 0, 234, 5, T.Safety)
-		label(panel, "SOUNDCHECK", 16, 12, 206, 38, 23, T.Ivory, T.Display)
+		UI.header(panel, "SOUNDCHECK", 0, 10, 234, 40, 23)
 		calibration(panel, cleanup, offsets)
 	end
 
@@ -264,10 +274,21 @@ function HighwayHUD.new(entries: { Engine.Occurrence }, offsets: Types.OffsetSet
 		Retire = surface.Retire,
 		Feedback = feedback,
 		Highlight = surface.Highlight,
-		SetVisible = function(visible: boolean) gui.Enabled = visible end,
+		SetVisible = function(visible: boolean)
+			if visible then
+				gui.Enabled = true
+				motion.Show()
+			else
+				motion.Hide()
+			end
+		end,
 		Destroy = function()
-			surface.Destroy()
-			cleanup:Destroy()
+			gui.Name = "OutgoingHighway"
+			motion.Close(function()
+				motion.Destroy()
+				surface.Destroy()
+				cleanup:Destroy()
+			end)
 		end,
 	})
 end
