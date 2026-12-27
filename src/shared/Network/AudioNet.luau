@@ -3,12 +3,12 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 export type State = {
-	trackId: string,
-	serverStartTime: number,
-	duration: number,
-	isPlaying: boolean,
-	looping: boolean,
-	revision: number,
+	read trackId: string,
+	read serverStartTime: number,
+	read duration: number,
+	read isPlaying: boolean,
+	read looping: boolean,
+	read revision: number,
 }
 
 local AudioNet = {}

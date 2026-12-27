@@ -5,20 +5,20 @@ export type ListenerRole = "Musician" | "Audience" | "Engineer"
 
 -- Cada campo contém uma URI de áudio do Roblox (rbxassetid://...).
 export type StemAssets = {
-	Guitar: string,
-	Bass: string,
-	Drums: string,
-	Vocals: string,
-	Backing: string,
+	read Guitar: string,
+	read Bass: string,
+	read Drums: string,
+	read Vocals: string,
+	read Backing: string,
 }
 
 export type TrackConfig = {
-	id: string,
-	title: string,
-	durationSeconds: number,
+	read id: string,
+	read title: string,
+	read durationSeconds: number,
 	-- Instante do tempo zero do chart em relação ao início dos stems.
-	chartOffsetSeconds: number,
-	stems: StemAssets,
+	read chartOffsetSeconds: number,
+	read stems: StemAssets,
 }
 
 return table.freeze({})

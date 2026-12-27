@@ -16,9 +16,9 @@ function MusicClockService.new()
 	local cleanup = Cleanup.new()
 	local folder = AudioNet.create()
 	cleanup:Add(folder)
-	local request = folder.RequestSyncState :: RemoteEvent
-	local start = folder.StartTrack :: RemoteEvent
-	local stop = folder.StopTrack :: RemoteEvent
+	local request = folder:WaitForChild("RequestSyncState") :: RemoteEvent
+	local start = folder:WaitForChild("StartTrack") :: RemoteEvent
+	local stop = folder:WaitForChild("StopTrack") :: RemoteEvent
 	local lastRequest: { [Player]: number } = {}
 	local destroyed = false
 	local state: AudioNet.State = table.freeze({
