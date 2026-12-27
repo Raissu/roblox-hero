@@ -35,7 +35,7 @@ function ScoreService.new(clock: Types.Clock, members: { [Player]: Types.Role },
 	local song = Catalog.ById[clock.song]
 	local performers: { [Player]: Performer } = {}
 	local board: Types.Board = {
-		session = clock.id, total = 0, mvp = "—", scores = {},
+		session = clock.id, total = 0, mvp = "—", scores = {}, crew = {},
 		show = { preset = "BALANCED", points = 0, readyAt = {} },
 	}
 	local claims: { [string]: { [number]: boolean } } = {}
@@ -163,6 +163,12 @@ function ScoreService.new(clock: Types.Clock, members: { [Player]: Types.Role },
 					actor.holds[index] = nil
 					award(actor.score, 0)
 				end
+			end
+		end
+		table.clear(board.crew)
+		for player, role in members do
+			if role == "Engineer" or role == "Vocals" then
+				board.crew[role] = player.DisplayName
 			end
 		end
 		local best = 0
