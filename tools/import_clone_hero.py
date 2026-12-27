@@ -1,6 +1,6 @@
-"""Convert a Clone Hero chart to one strict module under src/shared/Songs.
+r"""Convert a Clone Hero .chart or .mid to one strict module under src/shared/Songs.
 
-python tools/import_clone_hero.py notes.chart src/shared/Songs/JetPilot.luau \
+python tools/import_clone_hero.py notes.chart \
     --id jet-pilot --duration-ms 129348 \
     --guitar 140704063511388 --bass 74276979360704 \
     --drums 133184222252861 --backing 101973932132693
@@ -10,14 +10,167 @@ are not notes. Durations use audio length if supplied, otherwise the later
 of the end event and final sustain. No audio files are read or uploaded.
 """
 import argparse
+import configparser
 import json
 import re
 from bisect import bisect_right
+from collections import defaultdict, deque
 from fractions import Fraction
 from pathlib import Path
 
 TRACKS = {"Guitar": "Single", "Bass": "DoubleBass", "Drums": "Drums"}
 STEMS = (*TRACKS, "Backing")
+
+
+SONGS = Path(__file__).resolve().parents[1] / "src" / "shared" / "Songs"
+MIDI_TRACKS = {
+    "Single": ("PART GUITAR", "T1 GEMS", "GUITAR"),
+    "DoubleBass": ("PART BASS", "BASS", "PART RHYTHM", "RHYTHM"),
+    "Drums": ("PART DRUMS", "PART DRUM", "DRUMS", "PART DRUMS_2X"),
+}
+LEVELS = ("Easy", "Medium", "Hard", "Expert")
+
+
+SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+MODULE_ID = re.compile(r'^\s*(?:local\s+)?id\s*=\s*["\']([a-z0-9-]+)["\']', re.M)
+
+
+def validate_slug(slug):
+    if (not SLUG.fullmatch(slug) or len(slug) > 128
+            or re.fullmatch(r"con|prn|aux|nul|com[0-9]|lpt[0-9]", slug)):
+        raise ValueError("ID inválido. Use letras minúsculas, números e hífens.")
+    return slug
+
+
+def find_song(folder, slug):
+    validate_slug(slug)
+    matches = []
+    for path in folder.glob("*.luau"):
+        if path.is_symlink() or not path.is_file():
+            continue
+        found = MODULE_ID.search(path.read_text(encoding="utf-8-sig"))
+        if found and found[1] == slug:
+            matches.append(path)
+    if len(matches) > 1:
+        raise ValueError(f"ID duplicado no catálogo: {slug}. Nenhum arquivo alterado.")
+    return matches[0] if matches else None
+
+
+def destination(folder, slug):
+    existing = find_song(folder, slug)
+    target = folder / f"{slug}.luau"
+    if existing or target.exists() or target.is_symlink():
+        raise ValueError(f"Já existe: {existing or target}. Escolha outro ID ou use --remove.")
+    return target
+
+
+def read_text(path):
+    raw = path.read_bytes()
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return raw.decode("utf-16")
+    try:
+        return raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return raw.decode("cp1252")
+
+
+def midi_notes(track, suffix, ppq):
+    """Pair note events per channel. Ignore solo, HOPO, cymbal and phrase markers."""
+    active = defaultdict(deque)
+    tick = 0
+    for event in track:
+        tick += event.time
+        if event.type not in ("note_on", "note_off"):
+            continue
+        key = (event.channel, event.note)
+        if event.type == "note_on" and event.velocity:
+            active[key].append(tick)
+            continue
+        if not active[key]:
+            continue
+        start = active[key].popleft()
+        for index, level in enumerate(LEVELS):
+            lane = event.note - (60 + index * 12)
+            if suffix == "Drums":
+                if lane == -1 and level == "Expert":
+                    lane = 0  # Expert+ kick
+                elif lane == 5:
+                    lane = 4  # Fold fifth pad into the outer pad.
+            elif lane == -1:
+                lane = 0  # Open fret. Phase Shift open markers already use green.
+            if 0 <= lane <= 4:
+                length = tick - start
+                # Rock Band uses short MIDI gates even for taps.
+                if suffix == "Drums" or length * 3 < ppq:
+                    length = 0
+                yield level + suffix, (str(start), f"N {lane} {length}")
+                break
+
+
+def midi_sections(path):
+    try:
+        import mido
+    except ImportError as exc:
+        raise ValueError("Instale o leitor MIDI com python -m pip install mido") from exc
+    # Phase Shift encodes all difficulties with 0xff in some SysEx messages.
+    midi = mido.MidiFile(path, clip=True)
+    ppq = midi.ticks_per_beat
+    if ppq <= 0 or midi.type == 2:
+        raise ValueError("MIDI precisa de uma linha de tempo comum em PPQ (tipo 0 ou 1).")
+    data = {"Song": [("Resolution", str(ppq))], "Events": []}
+    tempos = {0: 500000}
+    named = {}
+    for track in midi.tracks:
+        name = track.name.strip().upper()
+        named.setdefault(name, track)
+        tick = 0
+        for event in track:
+            tick += event.time
+            if event.type == "set_tempo":
+                tempos[tick] = event.tempo
+            elif event.type in ("text", "marker") and event.text.strip().lower() == "[end]":
+                data["Events"].append((str(tick), 'E "end"'))
+    # Preserve integer microseconds/quarter without rounding to integer milli-BPM.
+    data["SyncTrack"] = [(str(t), f"B {Fraction(60_000_000_000, us)}")
+                         for t, us in sorted(tempos.items())]
+    for suffix, aliases in MIDI_TRACKS.items():
+        for name in aliases:
+            if name in named:
+                notes = list(midi_notes(named[name], suffix, ppq))
+                if notes:
+                    for section, note in notes:
+                        data.setdefault(section, []).append(note)
+                    break
+    return data
+
+
+def load_source(path):
+    """Read adjacent song.ini and normalize both formats to the same section model."""
+    ini = path.with_name("song.ini")
+    metadata = {}
+    if ini.is_file():
+        config = configparser.ConfigParser(interpolation=None, strict=False, allow_no_value=True)
+        try:
+            config.read_string(read_text(ini))
+        except configparser.Error as exc:
+            raise ValueError(f"song.ini inválido: {exc}") from exc
+        for name in config.sections():
+            if name.lower() == "song":
+                metadata = dict(config[name])
+    if path.suffix.lower() in (".mid", ".midi"):
+        data = midi_sections(path)
+    elif path.suffix.lower() == ".chart":
+        data = sections(read_text(path))
+    else:
+        raise ValueError("Use notes.chart ou notes.mid")
+    song = dict(data["Song"])
+    artist, _, title = path.parent.name.partition(" - ")
+    song["Name"] = metadata.get("name") or song.get("Name") or title
+    song["Artist"] = metadata.get("artist") or song.get("Artist") or (artist if title else "")
+    if metadata.get("delay"):
+        song["Offset"] = str(Fraction(song.get("Offset", "0")) + Fraction(metadata["delay"]) / 1000)
+    data["Song"] = list(song.items())
+    return data
 
 
 def sections(text):
@@ -46,7 +199,7 @@ class Timeline:
     def __init__(self, data):
         song = dict(data["Song"])
         resolution = self.resolution = int(song["Resolution"])
-        changes = {int(k): int(v.split()[1]) for k, v in data["SyncTrack"]
+        changes = {int(k): Fraction(v.split()[1]) for k, v in data["SyncTrack"]
                    if v.split()[:1] == ["B"]}
         self.ticks = sorted(changes)
         if resolution <= 0 or self.ticks[:1] != [0] or min(changes.values()) <= 0:
@@ -66,7 +219,7 @@ class Timeline:
         return self.times[i] + (tick - self.ticks[i]) * self.rates[i]
 
 
-def playable(rows):
+def playable(rows, *, drums=False):
     notes = {}
     for key, event in rows:
         fields = event.split()
@@ -76,7 +229,11 @@ def playable(rows):
         tick = int(key)
         if tick < 0 or length < 0:
             raise ValueError("Negative note position or length")
-        if lane == 7:
+        if drums and lane == 5:
+            lane = 4
+        elif drums and lane == 32:
+            lane = 0
+        elif lane == 7:
             lane = 0  # Merge with an existing first fret, keeping the longer hold.
         if 0 <= lane <= 4:
             pair = tick, lane + 1
@@ -136,7 +293,7 @@ def select(data):
     timeline = Timeline(data)
     tracks = {}
     for role, suffix in TRACKS.items():
-        native = {level: playable(data.get(level + suffix, []))
+        native = {level: playable(data.get(level + suffix, []), drums=role == "Drums")
                   for level in ("Expert", "Hard", "Medium", "Easy")}
         expert = next((notes for notes in native.values() if notes), None)
         if not expert:
@@ -165,9 +322,8 @@ def decimal(value):
 def convert(text, song_id, duration_ms=None, *, stems):
     if any(not re.fullmatch(r"[1-9][0-9]*", stems.get(key, "")) for key in STEMS):
         raise ValueError("Provide four positive numeric Roblox asset IDs")
-    if not re.fullmatch(r"[a-z0-9-]+", song_id):
-        raise ValueError("Expected a lowercase song slug")
-    data = sections(text)
+    validate_slug(song_id)
+    data = sections(text) if isinstance(text, str) else text
     timeline = Timeline(data)
     seconds = timeline.seconds
     metadata = dict(data["Song"])
@@ -204,15 +360,21 @@ def convert(text, song_id, duration_ms=None, *, stems):
                   "\tstems = table.freeze({"])
     for stem in STEMS:
         lines.append(f'\t\t{stem} = "rbxassetid://{stems[stem]}",')
+    # Legacy metadata only. The live mixer consumes four channels.
+    lines.append(f'\t\tVocals = "rbxassetid://{stems["Backing"]}",')
     lines.extend(["\t}),", "\ttempo = table.freeze(tempo),", "\tcharts = table.freeze({"])
     for role, levels in tracks.items():
         lines.append(f"\t\t{role} = table.freeze({{")
         for level, notes in levels.items():
             lines.append(f"\t\t\t{level} = chart({{")
-            for tick, lane, length in notes:
-                start = seconds(tick)
-                sustain = seconds(tick + length) - start
-                lines.append(f"\t\t\t\t{decimal(start)}, {lane}, {decimal(sustain)},")
+            # Group triples to keep dense modules small in Studio.
+            for i in range(0, len(notes), 6):
+                row = []
+                for tick, lane, length in notes[i:i + 6]:
+                    start = seconds(tick)
+                    sustain = seconds(tick + length) - start
+                    row.append(f"{decimal(start)}, {lane}, {decimal(sustain)},")
+                lines.append("\t\t\t\t" + " ".join(row))
             lines.append("\t\t\t}),")
         lines.append("\t\t}),")
     return "\n".join(lines + ["\t}),", "})", ""])
@@ -221,18 +383,22 @@ def convert(text, song_id, duration_ms=None, *, stems):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
-    parser.add_argument("output", type=Path)
+    parser.add_argument("output", type=Path, nargs="?")
     parser.add_argument("--id", required=True)
     parser.add_argument("--duration-ms", type=int)
     for stem in STEMS:
         parser.add_argument("--" + stem.lower(), required=True, help="Roblox asset ID")
     args = parser.parse_args()
     try:
-        text = args.source.read_text(encoding="utf-8-sig")
+        data = load_source(args.source)
         assets = {stem: getattr(args, stem.lower()) for stem in STEMS}
-        module = convert(text, args.id, args.duration_ms, stems=assets)
-        args.output.write_text(module, encoding="utf-8", newline="\n")
-    except (OSError, KeyError, ValueError, IndexError, ZeroDivisionError) as error:
+        module = convert(data, args.id, args.duration_ms, stems=assets)
+        output = args.output or destination(SONGS, args.id)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        with output.open("x", encoding="utf-8", newline="\n") as stream:
+            stream.write(module)
+        print(output)
+    except (OSError, EOFError, KeyError, ValueError, IndexError, ZeroDivisionError) as error:
         parser.error(str(error))
 
 
