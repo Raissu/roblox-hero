@@ -12,12 +12,15 @@ from datetime import datetime
 from pathlib import Path
 
 from import_clone_hero import (
-    SONGS, STEMS, Timeline, convert, destination, find_song, load_source, select, validate_slug,
+    SONGS, STEMS, TRACKS, Timeline, convert, destination, find_song, load_source, select, validate_slug,
 )
 
 FORMATS = {".ogg": "ogg", ".opus": "ogg", ".mp3": "mp3", ".wav": "wav",
            ".flac": "flac", ".m4a": "mov"}
 RATE = 48000
+MODEL = "htdemucs_6s"
+SILENT_ID = "101973932132693"
+SINGLE_MARKER = ".bloxhero-single-track"
 
 
 def slugify(title):
@@ -101,6 +104,40 @@ def decode(exe, inputs, target):
         return wav.getnframes()
 
 
+def separate(exe, mix, temp):
+    print("Modo Single Track detectado: iniciando separação automática via Demucs...", flush=True)
+    # Normalize compressed formats even when only imageio-ffmpeg is installed.
+    audio = temp / "song.wav"
+    if not 0 < decode(exe, [mix], audio) < RATE * 420:
+        raise ValueError("O áudio precisa ter duração positiva e inferior a 7 minutos.")
+    result = subprocess.run([sys.executable, "-m", "demucs", "-n", MODEL,
+                             "--shifts", "2", "-o", str(temp), str(audio)])
+    if result.returncode:
+        raise ValueError("Demucs falhou. Confira a saída acima, a instalação "
+                         "(python -m pip install demucs) e o acesso ao modelo.")
+    stems = {}
+    for key in TRACKS:
+        path = temp / MODEL / audio.stem / f"{key.lower()}.wav"
+        if not path.is_file() or path.is_symlink() or not path.stat().st_size:
+            raise ValueError(f"Demucs não gerou {path.name}.")
+        stems[key] = [path]
+    return stems
+
+
+def publish(files):
+    """Only roll back new files from this run if copying is interrupted."""
+    created = []
+    try:
+        for source, target in files:
+            with source.open("rb") as src, target.open("xb") as dest:
+                created.append(target)
+                shutil.copyfileobj(src, dest)
+    except BaseException:
+        for target in reversed(created):
+            target.unlink(missing_ok=True)
+        raise
+
+
 def verify(exe, paths):
     """Decode each MP3 completely, including gapless trimming, before accepting IDs."""
     durations = []
@@ -113,7 +150,7 @@ def verify(exe, paths):
             raise ValueError(f"Sem áudio decodificável: {path}")
         durations.append(int(times[-1]))
     if max(durations) - min(durations) > 1000:
-        raise ValueError("Os MP3 têm durações diferentes. Prepare novamente os quatro arquivos.")
+        raise ValueError("Os MP3 têm durações diferentes. Prepare novamente os arquivos.")
     if max(durations) >= 420_000_000:
         raise ValueError("A faixa excede o limite de duração para upload.")
     return math.ceil(max(durations) / 1000)
@@ -125,15 +162,39 @@ def prepare(folder, slug, resume=False):
     output = folder / "roblox_upload"
     if output.resolve().parent != folder.resolve() or output.is_symlink():
         raise ValueError("A saída precisa ficar dentro da pasta da música.")
+    marker = folder / SINGLE_MARKER
     paths = {k: output / f"{slug}_{k.lower()}.mp3" for k in STEMS}
     if resume:
+        if marker.is_file():
+            paths.pop("Backing")
         return verify(exe, paths.values())
     if any(p.exists() or p.is_symlink() for p in paths.values()):
         raise ValueError("Já existem MP3 de destino. Use --resume ou mova-os antes de refazer.")
     parts = sources(folder)
+    backing = parts["Backing"]
+    mix = backing[0] if len(backing) == 1 and backing[0].stem.lower() == "song" else None
+    reuse = marker.is_file()
+    if reuse:
+        expected = {k: [folder / f"{k.lower()}.wav"] for k in TRACKS}
+        if (not mix or marker.read_text(encoding="utf-8") != mix.name
+                or any(parts[k] != expected[k] for k in TRACKS)):
+            raise ValueError("Pacote Single Track alterado. Confira os WAVs e " + SINGLE_MARKER)
+    needs_separation = mix is not None and not any(parts[k] for k in TRACKS)
+    if reuse or needs_separation:
+        paths.pop("Backing")
+        del parts["Backing"]
     output.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output) as scratch:
         temp = Path(scratch)
+        files = []
+        if needs_separation:
+            parts = separate(exe, mix, temp)
+            stamp = temp / SINGLE_MARKER
+            stamp.write_text(mix.name, encoding="utf-8")
+            files.append((stamp, marker))
+            for inputs in parts.values():
+                wav = inputs[0]
+                files.append((wav, folder / wav.name))
         frames = 0
         for stem, inputs in parts.items():
             print(f"  {stem}: {', '.join(p.name for p in inputs) or 'ausente, canal silencioso'}")
@@ -147,9 +208,9 @@ def prepare(folder, slug, resume=False):
             run(exe, *args, "-af", f"apad=whole_len={frames},atrim=end_sample={frames}",
                 "-map_metadata", "-1", "-c:a", "libmp3lame", "-b:a", "192k", temp / path.name)
         duration = verify(exe, [temp / path.name for path in paths.values()])
+        files.extend((temp / path.name, path) for path in paths.values())
+        publish(files)
         for path in paths.values():
-            with (temp / path.name).open("rb") as source, path.open("xb") as dest:
-                shutil.copyfileobj(source, dest)
             print(f"  OK  {path.name}")
     return duration
 
@@ -196,9 +257,15 @@ def add(folder, slug, resume, prepare_only):
     if prepare_only:
         print("Para continuar, execute python tools/add_song.py --resume")
         return
-    print("\nETAPA B  /  Envie os quatro MP3 ao Creator Hub e autorize a experiência.")
+    single = (folder / SINGLE_MARKER).is_file()
+    channels = TRACKS if single else STEMS
+    print(f"\nETAPA B  /  Envie os {len(channels)} MP3 ao Creator Hub e autorize a experiência.")
+    if single:
+        print(f"Backing e Vocals silenciosos: rbxassetid://{SILENT_ID}")
     print("Cole os IDs aprovados. Para parar e retomar depois, use Ctrl+C e --resume.")
-    stems = {stem: asset_id(stem) for stem in STEMS}
+    stems = {stem: asset_id(stem) for stem in channels}
+    if single:
+        stems["Backing"] = SILENT_ID
     module = convert(data, slug, duration, stems=stems)
     target.parent.mkdir(parents=True, exist_ok=True)
     with target.open("x", encoding="utf-8", newline="\n") as stream:
