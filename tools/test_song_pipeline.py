@@ -52,11 +52,15 @@ class PipelineTest(unittest.TestCase):
         self.assertTrue(all(len(levels) == 3 for levels in tracks.values()))
 
     def test_cli_and_removal(self):
+        with (self.root / "song.ini").open("a", encoding="utf-8") as ini:
+            ini.write("genre = Progressive Rock\ninstrumental = true\n")
         answers = [f'"{self.root}"', "invalid", "rbxassetid://11", "22", "33", "44"]
         with patch.object(cli, "prepare", return_value=1000), patch("builtins.input", side_effect=answers):
             cli.add(None, None, False, False)
         path = self.catalog / "audio-teste.luau"
         source = path.read_text(encoding="utf-8")
+        self.assertIn('genre = "Progressive Rock",', source)
+        self.assertIn("instrumental = true,", source)
         self.assertEqual(source.count("= chart({"), 9)
         self.assertEqual(source.count("rbxassetid://44"), 2)
         with self.assertRaises(ValueError):

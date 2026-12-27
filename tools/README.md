@@ -1,5 +1,7 @@
 # Músicas do Blox Hero no PowerShell
 
+Para usar os filtros do Song List, inclua `genre = Progressive Rock` e, se a faixa for instrumental, `instrumental = true` na seção `[Song]` do `song.ini` antes de importar. Esses campos são opcionais. O filtro Metal / Rock procura essas palavras no gênero. O BPM exibido é o inicial da faixa.
+
 Na raiz do projeto, use Python 3.11 ou mais recente. Instale as dependências uma vez por ambiente. O pacote `imageio-ffmpeg` fornece o executável se o FFmpeg não estiver no PATH.
 
 ```powershell
