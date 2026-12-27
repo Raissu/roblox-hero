@@ -97,10 +97,87 @@ class PipelineTest(unittest.TestCase):
         (self.root / "guitar.wav").unlink()
         for ignored in ("vocals.ogg", "rhythm.ogg", "preview.ogg"):
             (self.root / ignored).write_bytes(b"ignored")
-        duration = cli.prepare(self.root, "audio-teste")
+        with patch.object(cli, "separate", side_effect=AssertionError("Demucs inesperado")):
+            duration = cli.prepare(self.root, "audio-teste")
         self.assertEqual(duration, 1000)
         self.assertEqual(cli.prepare(self.root, "audio-teste", True), duration)
         with self.assertRaises(ValueError):
             cli.prepare(self.root, "audio-teste")
         self.assertEqual(len(list((self.root / "roblox_upload").glob("*.mp3"))), 4)
         self.assertTrue((self.root / "guitar.opus").is_file())
+        with patch("builtins.input", side_effect=["11", "22", "33", "44"]) as ids:
+            cli.add(self.root, None, True, False)
+        self.assertEqual(ids.call_count, 4)
+        self.assertFalse((self.root / cli.SINGLE_MARKER).exists())
+
+    def make_mix(self):
+        mix = self.root / "song.opus"
+        cli.run(cli.ffmpeg_path(), "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
+                "-t", "1", "-c:a", "libopus", mix)
+        return mix
+
+    def demucs_stub(self, names):
+        real_run = cli.subprocess.run
+
+        def run(command, **kwargs):
+            if command[:3] != [cli.sys.executable, "-m", "demucs"]:
+                return real_run(command, **kwargs)
+            self.assertEqual(command[3:8], ["-n", "htdemucs_6s", "--shifts", "2", "-o"])
+            audio = Path(command[-1])
+            output = Path(command[8]) / "htdemucs_6s" / audio.stem
+            output.mkdir(parents=True)
+            for name in names:
+                cli.shutil.copyfile(audio, output / f"{name}.wav")
+            return cli.subprocess.CompletedProcess(command, 0)
+
+        return patch.object(cli.subprocess, "run", side_effect=run)
+
+    def test_single_track_and_resume(self):
+        mix = self.make_mix()
+        original = mix.read_bytes()
+        with self.demucs_stub(["guitar", "bass", "drums", "vocals", "other", "piano"]):
+            cli.add(self.root, None, False, True)
+        self.assertEqual(mix.read_bytes(), original)
+        channels = {"guitar", "bass", "drums"}
+        self.assertEqual({p.stem for p in self.root.glob("*.wav")}, channels)
+        uploads = self.root / "roblox_upload"
+        self.assertEqual({p.name for p in uploads.iterdir()},
+                         {f"audio-teste_{name}.mp3" for name in channels})
+        with patch.object(cli, "separate", side_effect=AssertionError("Demucs repetido")):
+            with patch("builtins.input", side_effect=["11", "22", "33"]) as ids:
+                cli.add(self.root, None, True, False)
+            self.assertEqual(ids.call_count, 3)
+            module = (self.catalog / "audio-teste.luau").read_text(encoding="utf-8")
+            for key in ("Vocals", "Backing"):
+                self.assertIn(f'{key} = "rbxassetid://101973932132693"', module)
+            cli.prepare(self.root, "novo-id")
+            self.assertFalse((uploads / "novo-id_backing.mp3").exists())
+
+    def test_incomplete_demucs_does_not_publish(self):
+        self.make_mix()
+        with self.demucs_stub(["guitar", "drums"]), self.assertRaisesRegex(ValueError, "bass.wav"):
+            cli.prepare(self.root, "audio-teste")
+        self.assertFalse((self.root / cli.SINGLE_MARKER).exists())
+        self.assertFalse(list(self.root.glob("*.wav")))
+        self.assertFalse(list((self.root / "roblox_upload").iterdir()))
+
+    def test_single_track_without_pause(self):
+        self.make_mix()
+        with self.demucs_stub(["guitar", "bass", "drums"]), patch(
+            "builtins.input", side_effect=["11", "22", "33"]
+        ) as ids:
+            cli.add(self.root, None, False, False)
+        self.assertEqual([call.args[0].split()[0] for call in ids.call_args_list],
+                         ["Guitar", "Bass", "Drums"])
+        module = (self.catalog / "audio-teste.luau").read_text(encoding="utf-8")
+        self.assertEqual(module.count("rbxassetid://101973932132693"), 2)
+
+    def test_publish_preserves_existing_files(self):
+        original = self.root / "guitar.wav"
+        original.write_bytes(b"original")
+        marker = self.root / cli.SINGLE_MARKER
+        source = self.root / "notes.mid"
+        with self.assertRaises(FileExistsError):
+            cli.publish([(source, marker), (source, original)])
+        self.assertFalse(marker.exists())
+        self.assertEqual(original.read_bytes(), b"original")
