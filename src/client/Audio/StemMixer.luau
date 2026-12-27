@@ -83,9 +83,11 @@ function StemMixer.new(track: AudioTypes.TrackConfig, instrument: Stem)
 		Faders = table.freeze(faders),
 	}
 
-	function mixer.SetRole(nextRole: Role)
+	function mixer.SetRole(nextRole: Role, nextInstrument: Stem)
 		role = nextRole
-		for stem in missed do
+		instrument = nextInstrument
+		table.clear(missed)
+		for _, stem in stems do
 			update(stem)
 		end
 	end

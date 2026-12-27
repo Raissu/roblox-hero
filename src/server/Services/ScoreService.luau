@@ -37,16 +37,30 @@ function ScoreService.new(clock: Types.Clock, members: { [Player]: Types.Role },
 		session = clock.id, total = 0, mvp = "—", scores = {},
 		show = { preset = "BALANCED", points = 0, readyAt = {} },
 	}
-	for player, role in members do
+	local claims: { [Types.Role]: { [number]: boolean } } = {}
+	local function join(player: Player, role: Types.Role)
 		if role == "Engineer" or role == "Audience" then
-			continue
+			return
 		end
-		local score: Types.Score = {
+		local key = tostring(player.UserId)
+		local score: Types.Score = board.scores[key] or {
 			role = role, name = player.DisplayName, points = 0, combo = 0, multiplier = 1,
 			hits = 0, attempts = 0, accuracy = 0, missed = false,
 		}
-		board.scores[tostring(player.UserId)] = score
-		performers[player] = { score = score, sequence = 0, lastTime = 0, claimed = {}, holds = {}, cursor = 1 }
+		score.role = role
+		board.scores[key] = score
+		local now = workspace:GetServerTimeNow()
+		local cursor = 1
+		-- Só entram na rodada as notas ainda abertas ao assumir o instrumento.
+		while cursor <= #notes and notes[cursor].time + Config.GoodMs / 1000 < now - clock.start do
+			cursor += 1
+		end
+		local claimed = claims[role] or {}
+		claims[role] = claimed
+		performers[player] = { score = score, sequence = 0, lastTime = now, claimed = claimed, holds = {}, cursor = cursor }
+	end
+	for player, role in members do
+		join(player, role)
 	end
 
 	-- Eventos confiáveis chegam em ordem. Feche as janelas anteriores antes
@@ -106,7 +120,7 @@ function ScoreService.new(clock: Types.Clock, members: { [Player]: Types.Role },
 			local sustained = elapsed >= note.time + note.duration - Config.ReleaseGraceMs / 1000
 			award(actor.score, if sustained then points else 0)
 		else
-			if actor.claimed[index] or (packet.judgement ~= "Perfect" and packet.judgement ~= "Good") then
+			if index < actor.cursor or actor.claimed[index] or (packet.judgement ~= "Perfect" and packet.judgement ~= "Good") then
 				return false
 			end
 			local delta = math.abs(elapsed - note.time) * 1000
@@ -156,16 +170,25 @@ function ScoreService.new(clock: Types.Clock, members: { [Player]: Types.Role },
 
 	return table.freeze({
 		Report = report,
+		Join = join,
 		Retire = function(player: Player)
 			local actor = performers[player]
 			if actor then
+				for _ in actor.holds do
+					award(actor.score, 0)
+				end
 				actor.score.missed = false
+				-- Os pontos continuam no total e no MVP, mas a linha fica livre.
+				actor.score.role = "Audience"
+				actor.score.combo = 0
+				actor.score.multiplier = 1
 				performers[player] = nil
 			end
 		end,
 		Snapshot = snapshot,
 		Destroy = function()
 			table.clear(performers)
+			table.clear(claims)
 		end,
 	})
 end

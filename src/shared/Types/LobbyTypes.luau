@@ -19,7 +19,7 @@ export type Listing = { id: string, name: string, count: number, limit: number, 
 export type View = {
 	desk: CFrame?,
 	arena: string?, mode: Mode?, phase: Phase, name: string, role: Role, host: boolean, code: string?,
-	seats: { [string]: string }, votes: { [string]: number }, vote: string?,
+	votes: { [string]: number }, vote: string?,
 	endsAt: number, song: string, clock: Clock?, board: Board?,
 	public: { Listing }, audience: number, count: number,
 }

@@ -75,6 +75,8 @@ function StageService.step(room: Room, now: number): boolean
 			end
 		end
 		StageService.play(room, winner)
+	elseif room.mode == "Event" and room.phase == "Ready" then
+		StageService.play(room, room.song)
 	elseif room.mode == "Event" then
 		StageService.reset(room)
 		room.phase = "Voting"
@@ -94,7 +96,7 @@ function StageService.seat(room: Room, player: Player, role: Types.Role): boolea
 		return false
 	end
 	if role ~= "Audience" then
-		if room.phase == "Playing" then
+		if room.members[player] ~= "Audience" then
 			return false
 		end
 		for other, seat in room.members do
@@ -103,8 +105,12 @@ function StageService.seat(room: Room, player: Player, role: Types.Role): boolea
 			end
 		end
 	end
-	if room.scoring and role == "Audience" then
-		room.scoring.Retire(player)
+	if room.scoring then
+		if role == "Audience" then
+			room.scoring.Retire(player)
+		else
+			room.scoring.Join(player, role)
+		end
 	end
 	room.members[player] = role
 	return true
