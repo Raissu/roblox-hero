@@ -16,7 +16,7 @@ export type Score = Rhythm.ScoreSnapshot & {
 	hits: number, attempts: number, accuracy: number, missed: boolean,
 }
 export type Show = { preset: string, points: number, readyAt: { [string]: number } }
-export type Board = { show: Show, session: string, scores: { [string]: Score }, total: number, mvp: string }
+export type Board = { crew: { [string]: string }, show: Show, session: string, scores: { [string]: Score }, total: number, mvp: string }
 export type Listing = { id: string, name: string, count: number, limit: number, phase: Phase }
 export type View = {
 	difficulty: Difficulty, desk: CFrame?,
