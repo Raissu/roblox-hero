@@ -8,35 +8,41 @@ local Catalog = require(Shared.SongCatalog)
 local ScoreService = {}
 
 type Performer = {
-	difficulty: Types.Difficulty, notes: { Rhythm.NoteEvent }, score: Types.Score, sequence: number, lastTime: number, offset: number?,
+	player: Player, difficulty: Types.Difficulty, notes: { Rhythm.NoteEvent }, score: Types.Score, sequence: number, lastTime: number, offset: number?,
 	claimed: { [number]: boolean }, holds: { [number]: number }, cursor: number,
 }
 
-local function award(score: Types.Score, points: number)
-	score.attempts += 1
-	score.missed = points == 0
-	if score.missed then
-		score.combo = 0
-		score.multiplier = 1
-	else
-		score.combo += 1
-		score.hits += 1
-		score.multiplier = math.min(1 + math.floor(score.combo / Config.ComboStep), Config.MaxMultiplier)
-		score.points += points * score.multiplier
+function ScoreService.new(clock: Types.Clock, members: { [Player]: Types.Role }, levels: { [Player]: Types.Difficulty }, practice: boolean,
+	feedback: (Player, Rhythm.HitJudgement) -> ())
+	local function award(actor: Performer, points: number, held: boolean?)
+		local score = actor.score
+		-- Uma sustentação já exibiu seu acerto ao começar.
+		if not held or points == 0 then
+			feedback(actor.player, if points == 0 then "Miss" elseif points == 100 then "Perfect" else "Good")
+		end
+		score.attempts += 1
+		score.missed = points == 0
+		if score.missed then
+			score.combo = 0
+			score.multiplier = 1
+		else
+			score.combo += 1
+			score.hits += 1
+			score.multiplier = math.min(1 + math.floor(score.combo / Config.ComboStep), Config.MaxMultiplier)
+			score.points += points * score.multiplier
+		end
+		score.accuracy = math.round(100 * score.hits / score.attempts)
 	end
-	score.accuracy = math.round(100 * score.hits / score.attempts)
-end
 
-local function validNumber(value: unknown): boolean
-	return type(value) == "number" and value > -math.huge and value < math.huge
-end
-
-function ScoreService.new(clock: Types.Clock, members: { [Player]: Types.Role }, levels: { [Player]: Types.Difficulty }, practice: boolean)
+	local function validNumber(value: unknown): boolean
+		return type(value) == "number" and value > -math.huge and value < math.huge
+	end
 	local song = Catalog.ById[clock.song]
 	local performers: { [Player]: Performer } = {}
 	local board: Types.Board = {
 		session = clock.id, total = 0, mvp = "—", scores = {}, crew = {},
-		show = { gains = { Guitar = 0, Bass = 0, Drums = 0, Backing = 0 }, reverb = false, punch = false, points = 0, readyAt = {} },
+		show = { palette = "WACKEN_AMBER", motion = "STATIC_FOCUS",
+			gains = { Guitar = 0, Bass = 0, Drums = 0, Backing = 0 }, reverb = false, punch = false, points = 0, readyAt = {} },
 	}
 	local claims: { [string]: { [number]: boolean } } = {}
 	local function join(player: Player, role: Types.Role, difficulty: Types.Difficulty)
@@ -62,7 +68,7 @@ function ScoreService.new(clock: Types.Clock, members: { [Player]: Types.Role },
 		local claimed = claims[chartKey] or {}
 		claims[chartKey] = claimed
 		performers[player] = {
-			difficulty = difficulty, notes = notes, score = score, sequence = 0,
+			player = player, difficulty = difficulty, notes = notes, score = score, sequence = 0,
 			lastTime = now, claimed = claimed, holds = {}, cursor = cursor,
 		}
 	end
@@ -81,7 +87,7 @@ function ScoreService.new(clock: Types.Clock, members: { [Player]: Types.Role },
 			end
 			if not actor.claimed[index] then
 				actor.claimed[index] = true
-				award(actor.score, 0)
+				award(actor, 0)
 			end
 			actor.cursor += 1
 		end
@@ -116,7 +122,7 @@ function ScoreService.new(clock: Types.Clock, members: { [Player]: Types.Role },
 		local note = actor.notes[index]
 		if index == 0 and packet.judgement == "Miss" then
 			expire(actor, elapsed)
-			award(actor.score, 0)
+			award(actor, 0)
 		elseif not note then
 			return false
 		elseif packet.judgement == "Release" then
@@ -127,7 +133,7 @@ function ScoreService.new(clock: Types.Clock, members: { [Player]: Types.Role },
 			expire(actor, elapsed)
 			actor.holds[index] = nil
 			local sustained = elapsed >= note.time + note.duration - Config.ReleaseGraceMs / 1000
-			award(actor.score, if sustained then points else 0)
+			award(actor, if sustained then points else 0, true)
 		else
 			if index < actor.cursor or actor.claimed[index] or (packet.judgement ~= "Perfect" and packet.judgement ~= "Good") then
 				return false
@@ -140,10 +146,11 @@ function ScoreService.new(clock: Types.Clock, members: { [Player]: Types.Role },
 			actor.claimed[index] = true
 			local points = if delta <= Config.PerfectMs + 0.001 then 100 else 50
 			if note.duration > 0 then
+				feedback(player, if points == 100 then "Perfect" else "Good")
 				actor.holds[index] = points
 				actor.score.missed = false
 			else
-				award(actor.score, points)
+				award(actor, points)
 			end
 		end
 		actor.offset = offset
@@ -161,7 +168,7 @@ function ScoreService.new(clock: Types.Clock, members: { [Player]: Types.Role },
 				local note = actor.notes[index]
 				if final or adjusted > note.time + note.duration + 0.55 then
 					actor.holds[index] = nil
-					award(actor.score, 0)
+					award(actor, 0)
 				end
 			end
 		end
@@ -190,7 +197,7 @@ function ScoreService.new(clock: Types.Clock, members: { [Player]: Types.Role },
 			local actor = performers[player]
 			if actor then
 				for _ in actor.holds do
-					award(actor.score, 0)
+					award(actor, 0)
 				end
 				actor.score.missed = false
 				-- Os pontos continuam no total e no MVP, mas a linha fica livre.

@@ -3,6 +3,7 @@
 local Shared = game:GetService("ReplicatedStorage").Shared
 local Types = require(Shared.Types.LobbyTypes)
 local Catalog = require(Shared.SongCatalog)
+local Net = require(Shared.Network.LobbyNet)
 local Clock = require(script.Parent.MusicClockService)
 local ScoreService = require(script.Parent.ScoreService)
 
@@ -11,7 +12,7 @@ export type Room = {
 	levels: { [Player]: Types.Difficulty },
 	members: { [Player]: Types.Role }, votes: { [Player]: string },
 	phase: Types.Phase, endsAt: number, song: string,
-	clock: Types.Clock?, scoring: typeof(ScoreService.new({} :: Types.Clock, {}, {}, false))?, board: Types.Board?,
+	clock: Types.Clock?, scoring: typeof(ScoreService.new({} :: Types.Clock, {}, {}, false, function() end))?, board: Types.Board?,
 }
 
 local StageService = {}
@@ -43,7 +44,14 @@ function StageService.play(room: Room, song: string)
 	room.clock = clock
 	room.endsAt = clock.start + clock.duration + 0.5
 	room.phase = "Playing"
-	local scoring = ScoreService.new(clock, room.members, room.levels, room.mode == "Soundcheck")
+	local remote = Net.connect().Judgement
+	local scoring = ScoreService.new(clock, room.members, room.levels, room.mode == "Soundcheck", function(musician, judgement)
+		for viewer, role in room.members do
+			if role == "Audience" or role == "Engineer" then
+				remote:FireClient(viewer, clock.id, musician.UserId, judgement)
+			end
+		end
+	end)
 	room.scoring = scoring
 	room.board = scoring.Snapshot(false)
 end

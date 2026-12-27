@@ -32,7 +32,10 @@ end
 function SoundTechService.activate(room: Stage.Room, arena: Model, player: Player, session: string, action: string, db: number?): boolean
 	local clock = room.clock
 	local board = room.board
-	local cooldown = Config.Cooldowns[action]
+	local palette = Config.Palettes[action] ~= nil
+	local motion = table.find(Config.Motions, action) ~= nil
+	local key = if palette then "palette" elseif motion then "motion" else action
+	local cooldown = if palette or motion then 0.65 else Config.Cooldowns[action]
 	if room.phase ~= "Playing" or room.members[player] ~= "Engineer" or not clock
 		or clock.id ~= session or not board or not cooldown then
 		return false
@@ -40,7 +43,7 @@ function SoundTechService.activate(room: Stage.Room, arena: Model, player: Playe
 	local now = workspace:GetServerTimeNow()
 	local elapsed = now - clock.start
 	local show = board.show
-	if elapsed < 0 or elapsed >= clock.duration or now < (show.readyAt[action] or 0) then
+	if elapsed < 0 or elapsed >= clock.duration or now < (show.readyAt[key] or 0) then
 		return false
 	end
 	if table.find(Config.Channels, action) then
@@ -52,6 +55,14 @@ function SoundTechService.activate(room: Stage.Room, arena: Model, player: Playe
 		return true
 	elseif db ~= nil then
 		return false
+	elseif palette or motion then
+		if palette then
+			show.palette = action
+		else
+			show.motion = action
+		end
+		show.readyAt[key] = now + cooldown
+		return true
 	elseif action == "REVERB" or action == "PUNCH" then
 		if action == "REVERB" then
 			show.reverb = not show.reverb
