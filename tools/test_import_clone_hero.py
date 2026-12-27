@@ -97,7 +97,8 @@ class ImportTest(unittest.TestCase):
         module = convert("\ufeff" + FIXTURE, "fixture", stems=ASSETS)
         self.assertTrue(module.startswith("--!strict"))
         self.assertIn("0.125, 4, 1.416666666667", module)
-        self.assertNotIn("Vocals", module)
+        self.assertIn('Vocals = "rbxassetid://4"', module)
+        self.assertNotIn("Vocals = table.freeze", module)
         self.assertIn("duration = 2.041666666667", module)
 
     def test_invalid_source(self):
