@@ -108,7 +108,7 @@ function StageService.seat(room: Room, player: Player, role: Types.Role): boolea
 	if room.scoring then
 		if role == "Audience" then
 			room.scoring.Retire(player)
-		else
+		elseif Types.Instrument(role) then
 			room.scoring.Join(player, role)
 		end
 	end

@@ -12,7 +12,7 @@ local StageAndVoteHUD = {}
 
 function StageAndVoteHUD.new(send: Types.Send, view: Types.View, trigger: (string) -> ()): UI.Page
 	local playing = view.phase == "Playing"
-	local musician = playing and view.role ~= "Audience" and view.role ~= "Engineer"
+	local musician = playing and Types.Instrument(view.role) ~= nil
 	local canvas, cleanup = UI.new(true)
 	local engineer = if view.role == "Engineer" and view.clock and view.board and view.desk
 		then Engineer.new(canvas, view.clock, view.board.show, view.desk, view.mode == "Garage", trigger) else nil
@@ -29,6 +29,24 @@ function StageAndVoteHUD.new(send: Types.Send, view: Types.View, trigger: (strin
 		local caption = if view.code then "CÓDIGO  " .. view.code else tostring(view.count) .. " NO LOCAL"
 		UI.text(header, string.upper(view.name), 16, 3, 380, 30, 20, T.Ivory, T.Display)
 		UI.text(header, caption .. "    /    " .. Types.Labels[view.role], 16, 32, 380, 24, 15, T.Safety, T.Digits)
+		if view.role == "Vocals" then
+			-- A voz espacial padrão do avatar mantém as permissões e o mute do Roblox.
+			local singer = game:GetService("Players").LocalPlayer
+			local strip = UI.frame(canvas, "LiveMic", 8, 78, 505, 34, T.Coal)
+			local status = UI.text(strip, "", 16, 0, 480, 34, 15, T.Ivory, T.Digits)
+			local function updateMic()
+				local input = singer:FindFirstChildOfClass("AudioDeviceInput")
+				if not input then
+					status.Text = "VOZ INDISPONÍVEL  /  VERIFIQUE O CHAT DE VOZ"
+				elseif input.Muted or not input.Active then
+					status.Text = "MICROFONE OFF  /  ATIVE NO ROBLOX"
+				else
+					status.Text = "MICROFONE ON  /  VOZ POR PROXIMIDADE"
+				end
+			end
+			updateMic()
+			cleanup:Add(RunService.Heartbeat:Connect(updateMic))
+		end
 		local timer = UI.text(header, "", 409, 12, 90, 38, 21, T.Ivory, T.Digits)
 		if view.endsAt > 0 then
 			local function tickTimer()
@@ -38,11 +56,12 @@ function StageAndVoteHUD.new(send: Types.Send, view: Types.View, trigger: (strin
 			cleanup:Add(RunService.Heartbeat:Connect(tickTimer))
 		end
 		if voting or (view.host and view.phase == "Ready") then
+			local cell = math.floor(873 / #Catalog.Songs)
 			local bar = UI.frame(canvas, "Setlist", 44, 548, 992, 58, T.Coal)
 			UI.text(bar, if voting then "VOTAR" else "TOCAR", 14, 8, 100, 42, 18, T.Safety, T.Display)
 			for i, song in Catalog.Songs do
-				local label = song.title .. (if voting then "  /  " .. tostring(view.votes[song.id] or 0) else "")
-				UI.button(bar, label, 116 + (i - 1) * 291, 6, 285, 46,
+				local label = song.title .. "   /   " .. song.artist .. (if voting then "  /  " .. tostring(view.votes[song.id] or 0) else "")
+				UI.button(bar, label, 116 + (i - 1) * cell, 6, cell - 6, 46,
 					if view.vote == song.id then T.Safety else T.Steel, function()
 						send(if voting then "Vote" else "Play", song.id)
 					end)
@@ -52,6 +71,7 @@ function StageAndVoteHUD.new(send: Types.Send, view: Types.View, trigger: (strin
 			UI.text(panel, Catalog.ById[view.song].title, 14, 4, 316, 32, 20, T.Ivory, T.Display)
 			scoreLabel = UI.text(panel, "", 339, 4, 162, 32, 19, T.Safety, T.Digits)
 			local detail = if results and view.board then "MVP   /   " .. view.board.mvp
+				elseif view.role == "Vocals" then Catalog.ById[view.song].artist
 				else "APROXIME-SE DE UMA VAGA E PRESSIONE E"
 			UI.text(panel, detail, 14, 36, 484, 28, 15, T.Ivory, T.Digits)
 		end
