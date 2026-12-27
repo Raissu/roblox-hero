@@ -9,11 +9,11 @@ local Cleanup = require(Shared.Util.Cleanup)
 
 type Stem = AudioTypes.Stem
 type Role = AudioTypes.ListenerRole
-local stems: { Stem } = { "Guitar", "Bass", "Drums", "Vocals", "Backing" }
+local stems: { Stem } = { "Guitar", "Bass", "Drums", "Backing" }
 local fade = TweenInfo.new(Config.FadeSeconds, Enum.EasingStyle.Linear)
 local StemMixer = {}
 
-function StemMixer.new(track: AudioTypes.TrackConfig, instrument: Stem)
+function StemMixer.new(track: AudioTypes.TrackConfig, instrument: AudioTypes.Instrument?)
 	local cleanup = Cleanup.new()
 	local players: { AudioPlayer } = {}
 	local faders: { [Stem]: AudioFader } = {}
@@ -30,7 +30,6 @@ function StemMixer.new(track: AudioTypes.TrackConfig, instrument: Stem)
 		Guitar = track.stems.Guitar,
 		Bass = track.stems.Bass,
 		Drums = track.stems.Drums,
-		Vocals = track.stems.Vocals,
 		Backing = track.stems.Backing,
 	}
 	for _, stem in stems do
@@ -83,7 +82,7 @@ function StemMixer.new(track: AudioTypes.TrackConfig, instrument: Stem)
 		Faders = table.freeze(faders),
 	}
 
-	function mixer.SetRole(nextRole: Role, nextInstrument: Stem)
+	function mixer.SetRole(nextRole: Role, nextInstrument: AudioTypes.Instrument?)
 		role = nextRole
 		instrument = nextInstrument
 		table.clear(missed)

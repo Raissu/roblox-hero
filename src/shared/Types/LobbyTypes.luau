@@ -1,6 +1,7 @@
 --!strict
 
-export type Role = "Guitar" | "Bass" | "Drums" | "Vocals" | "Engineer" | "Audience"
+local Audio = require(script.Parent.AudioTypes)
+export type Role = Audio.Instrument | "Vocals" | "Engineer" | "Audience"
 export type Phase = "Voting" | "Playing" | "Results" | "Ready"
 export type Mode = "Event" | "Garage" | "Soundcheck"
 export type Clock = { read id: string, read song: string, read start: number, read duration: number }
@@ -25,11 +26,19 @@ export type View = {
 }
 export type Send = (action: string, value: string?, limit: number?, private: boolean?) -> ()
 
+local function instrument(role: Role): Audio.Instrument?
+	if role == "Guitar" or role == "Bass" or role == "Drums" then
+		return role :: Audio.Instrument
+	end
+	return nil
+end
+
 local roles: { Role } = { "Guitar", "Bass", "Drums", "Vocals", "Engineer", "Audience" }
 return table.freeze({
+	Instrument = instrument,
 	Roles = table.freeze(roles),
 	Labels = table.freeze({
-		Guitar = "Guitarra", Bass = "Baixo", Drums = "Bateria", Vocals = "Vocal",
+		Guitar = "Guitarra", Bass = "Baixo", Drums = "Bateria", Vocals = "Microfone ao vivo",
 		Engineer = "Técnica", Audience = "Plateia",
 	}) :: { [string]: string },
 })

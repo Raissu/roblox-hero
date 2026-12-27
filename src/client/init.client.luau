@@ -6,7 +6,6 @@ local AudioTypes = require(Shared.Types.AudioTypes)
 local Types = require(Shared.Types.LobbyTypes)
 local RhythmTypes = require(Shared.Types.RhythmTypes)
 local Cleanup = require(Shared.Util.Cleanup)
-local DemoTrack = require(Shared.Config.DemoTrack)
 local Catalog = require(Shared.Songs.Catalog)
 local LobbyNet = require(Shared.Network.LobbyNet)
 local AudioRouter = require(script.Audio.AudioRouter)
@@ -28,20 +27,20 @@ local send: Types.Send = function(action, value, limit, private)
 	net.Action:FireServer(action, value, limit, private)
 end
 
-local function routing(role: Types.Role): (AudioTypes.ListenerRole, AudioTypes.Stem)
+local function routing(role: Types.Role): (AudioTypes.ListenerRole, AudioTypes.Instrument?)
 	if role == "Engineer" or role == "Audience" then
-		return if role == "Engineer" then "Engineer" else "Audience", "Backing"
+		return if role == "Engineer" then "Engineer" else "Audience", nil
 	end
-	return "Musician", role :: AudioTypes.Stem
+	return "Musician", Types.Instrument(role)
 end
 
 local function perform(clock: Types.Clock, role: Types.Role, practice: boolean, arena: string)
 	local song = Catalog.ById[clock.song]
 	local listener, instrument = routing(role)
-	local mixer = StemMixer.new(DemoTrack, instrument)
+	local mixer = StemMixer.new(song, instrument)
 	local router = AudioRouter.new(mixer.Faders, arena, listener)
 	mixer.SetRole(listener, instrument)
-	local scheduler = AudioScheduler.new(mixer.Players, DemoTrack, clock)
+	local scheduler = AudioScheduler.new(mixer.Players, song, clock)
 	local sequence = 0
 	local function report(index: number, judgement: RhythmTypes.HitJudgement | "Release", time: number)
 		sequence += 1
@@ -58,8 +57,11 @@ local function perform(clock: Types.Clock, role: Types.Role, practice: boolean, 
 		end
 		mixer.SetStemMissed(stem, missed)
 	end
-	local rhythm = if listener == "Musician" then Rhythm.new(scheduler.GetTime, instrument, localFeedback, song.chart, offsets, report, practice) else nil
-	-- A troca de posto mantém os cinco players e o relógio da faixa.
+	local function startRhythm(active: AudioTypes.Instrument?)
+		return if active then Rhythm.new(scheduler.GetTime, active, localFeedback, Catalog.ChartFor(song, active), offsets, report, practice) else nil
+	end
+	local rhythm = startRhythm(instrument)
+	-- A troca de posto mantém os players e o relógio da faixa.
 	local function change(nextRole: Types.Role)
 		if role == nextRole then
 			return
@@ -74,9 +76,7 @@ local function perform(clock: Types.Clock, role: Types.Role, practice: boolean, 
 		router = AudioRouter.new(mixer.Faders, arena, listener)
 		mixer.SetRole(listener, instrument)
 		sequence = 0
-		if listener == "Musician" then
-			rhythm = Rhythm.new(scheduler.GetTime, instrument, localFeedback, song.chart, offsets, report, practice)
-		end
+		rhythm = startRhythm(instrument)
 	end
 	local function reconcile(board: Types.Board)
 		if board.session ~= clock.id then
@@ -90,7 +90,10 @@ local function perform(clock: Types.Clock, role: Types.Role, practice: boolean, 
 			if session ~= nil and id == tostring(Players.LocalPlayer.UserId) then
 				session.Reconcile(score, board)
 			elseif score.missed then
-				errors[score.role :: AudioTypes.Stem] = true
+				local active = Types.Instrument(score.role)
+				if active then
+					errors[active] = true
+				end
 			end
 		end
 		for stem in mixer.Faders do

@@ -2,12 +2,13 @@
 
 local Shared = game:GetService("ReplicatedStorage").Shared
 local Types = require(Shared.Types.LobbyTypes)
+local Rhythm = require(Shared.Types.RhythmTypes)
 local Config = require(Shared.Config.RhythmConfig)
 local Catalog = require(Shared.Songs.Catalog)
 local ScoreService = {}
 
 type Performer = {
-	score: Types.Score, sequence: number, lastTime: number, offset: number?,
+	notes: { Rhythm.NoteEvent }, score: Types.Score, sequence: number, lastTime: number, offset: number?,
 	claimed: { [number]: boolean }, holds: { [number]: number }, cursor: number,
 }
 
@@ -31,7 +32,7 @@ local function validNumber(value: unknown): boolean
 end
 
 function ScoreService.new(clock: Types.Clock, members: { [Player]: Types.Role }, practice: boolean)
-	local notes = Catalog.ById[clock.song].chart.notes
+	local song = Catalog.ById[clock.song]
 	local performers: { [Player]: Performer } = {}
 	local board: Types.Board = {
 		session = clock.id, total = 0, mvp = "—", scores = {},
@@ -39,9 +40,11 @@ function ScoreService.new(clock: Types.Clock, members: { [Player]: Types.Role },
 	}
 	local claims: { [Types.Role]: { [number]: boolean } } = {}
 	local function join(player: Player, role: Types.Role)
-		if role == "Engineer" or role == "Audience" then
+		local instrument = Types.Instrument(role)
+		if not instrument then
 			return
 		end
+		local notes = Catalog.ChartFor(song, instrument).notes
 		local key = tostring(player.UserId)
 		local score: Types.Score = board.scores[key] or {
 			role = role, name = player.DisplayName, points = 0, combo = 0, multiplier = 1,
@@ -57,7 +60,7 @@ function ScoreService.new(clock: Types.Clock, members: { [Player]: Types.Role },
 		end
 		local claimed = claims[role] or {}
 		claims[role] = claimed
-		performers[player] = { score = score, sequence = 0, lastTime = now, claimed = claimed, holds = {}, cursor = cursor }
+		performers[player] = { notes = notes, score = score, sequence = 0, lastTime = now, claimed = claimed, holds = {}, cursor = cursor }
 	end
 	for player, role in members do
 		join(player, role)
@@ -66,6 +69,7 @@ function ScoreService.new(clock: Types.Clock, members: { [Player]: Types.Role },
 	-- Eventos confiáveis chegam em ordem. Feche as janelas anteriores antes
 	-- de creditar uma entrada nova, mesmo entre dois ticks do placar.
 	local function expire(actor: Performer, elapsed: number)
+		local notes = actor.notes
 		while actor.cursor <= #notes do
 			local index = actor.cursor
 			if elapsed <= notes[index].time + Config.GoodMs / 1000 + 0.000001 then
@@ -104,7 +108,7 @@ function ScoreService.new(clock: Types.Clock, members: { [Player]: Types.Role },
 			or stamp > now + 0.04 or now - stamp > latency then
 			return false
 		end
-		local note = notes[index]
+		local note = actor.notes[index]
 		if index == 0 and packet.judgement == "Miss" then
 			expire(actor, elapsed)
 			award(actor.score, 0)
@@ -149,7 +153,7 @@ function ScoreService.new(clock: Types.Clock, members: { [Player]: Types.Role },
 			local adjusted = elapsed - (actor.offset or Config.MaxOffsetMs) / 1000
 			expire(actor, if final then math.huge else adjusted - 0.45)
 			for index in actor.holds do
-				local note = notes[index]
+				local note = actor.notes[index]
 				if final or adjusted > note.time + note.duration + 0.55 then
 					actor.holds[index] = nil
 					award(actor.score, 0)

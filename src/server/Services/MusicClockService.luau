@@ -11,7 +11,7 @@ function MusicClockService.start(song: string): Types.Clock
 		id = HttpService:GenerateGUID(false),
 		song = song,
 		start = workspace:GetServerTimeNow() + 3,
-		duration = Catalog.ById[song].chart.duration,
+		duration = Catalog.ById[song].durationSeconds,
 	})
 end
 

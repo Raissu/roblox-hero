@@ -6,7 +6,6 @@ local SoundService = game:GetService("SoundService")
 local Workspace = game:GetService("Workspace")
 local Shared = game:GetService("ReplicatedStorage").Shared
 local Lobby = require(Shared.Types.LobbyTypes)
-local Catalog = require(Shared.Songs.Catalog)
 local AudioTypes = require(Shared.Types.AudioTypes)
 local Cleanup = require(Shared.Util.Cleanup)
 
@@ -17,7 +16,6 @@ function AudioScheduler.new(players: { AudioPlayer }, track: AudioTypes.TrackCon
 	local actions: { [AudioPlayer]: number } = {}
 	local pending = true
 	local deadline = os.clock() + 20
-	local speed = Catalog.ById[clock.song].speed
 	local origin: number? = nil
 
 	local function stop()
@@ -38,7 +36,7 @@ function AudioScheduler.new(players: { AudioPlayer }, track: AudioTypes.TrackCon
 			return
 		end
 		for _, player in players do
-			if not player.IsReady or player.TimeLength < track.durationSeconds then
+			if not player.IsReady or player.TimeLength <= 0 then
 				if os.clock() >= deadline then
 					warn("[BloxHero] event=audio_unavailable stem=" .. player.Name .. " asset=" .. player.Asset)
 					pending = false
@@ -59,13 +57,15 @@ function AudioScheduler.new(players: { AudioPlayer }, track: AudioTypes.TrackCon
 			return
 		end
 
-		origin = mixerStart - position - track.chartOffsetSeconds
-		local region = NumberRange.new(0, track.durationSeconds)
+		origin = mixerStart - position
 		for _, player in players do
-			player.PlaybackRegion = region
-			player.PlaybackSpeed = speed
-			player.Looping = false
-			player.TimePosition = position * speed
+			-- Pequenas diferenças na cauda dos encodes não alteram a origem.
+			if position >= player.TimeLength then
+				continue
+			end
+			player.PlaybackRegion = NumberRange.new(0, math.min(player.TimeLength, track.durationSeconds))
+			player.Looping = track.looping
+			player.TimePosition = position
 			actions[player] = player:Play(mixerStart)
 		end
 		print(string.format("[BloxHero] event=scheduled track=%s position=%.3f delay=%.3f", clock.song, position, delaySeconds))

@@ -17,8 +17,8 @@
 
 ## Áudio
 
-- Use a Audio API. Converta o início global em um instante futuro de `SoundService:GetMixerTime()` no cliente. Agende os cinco AudioPlayers prontos no mesmo instante local. Não transmita o relógio do mixer entre máquinas.
-- Use Guitar, Bass, Drums, Vocals e Backing alinhados na origem. Músicos e engenheiro usam monitor 2D e a plateia ouve as torres em 3D. Atenue apenas o canal afetado com AudioFader e restaure no próximo acerto sem interromper a reprodução. O engenheiro não pode silenciar a banda.
+- Use a Audio API. Converta o início global em um instante futuro de `SoundService:GetMixerTime()` no cliente. Agende os quatro AudioPlayers prontos no mesmo instante local. Não transmita o relógio do mixer entre máquinas.
+- Use Guitar, Bass, Drums e Backing alinhados na origem. Somente Guitar, Bass e Drums têm partitura, esteira e pontuação. Vocals usa o Voice Chat nativo, respeitando as permissões e o mute do jogador. Músicos e engenheiro usam monitor 2D e a plateia ouve as torres em 3D. Atenue apenas o canal afetado com AudioFader e restaure no próximo acerto sem interromper a reprodução. O engenheiro não pode silenciar a banda.
 
 ## Interface
 

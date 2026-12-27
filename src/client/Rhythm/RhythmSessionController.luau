@@ -15,7 +15,7 @@ local RhythmSessionController = {}
 
 function RhythmSessionController.new(
 	getTime: () -> number?,
-	instrument: AudioTypes.Stem,
+	instrument: AudioTypes.Instrument,
 	setMissed: (AudioTypes.Stem, boolean) -> (),
 	chart: Types.ChartData,
 	offsets: Types.OffsetSettings,
@@ -24,7 +24,7 @@ function RhythmSessionController.new(
 )
 	local cleanup = Cleanup.new()
 	local entries = Engine.new(chart)
-	local hud = HighwayHUD.new(entries, offsets, instrument, chart.duration, practice)
+	local hud = HighwayHUD.new(entries, offsets, instrument, chart.trackId, practice)
 	local running = false
 	hud.SetVisible(false)
 

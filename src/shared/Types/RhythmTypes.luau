@@ -1,5 +1,7 @@
 --!strict
 
+export type Tempo = { read time: number, read beat: number, read period: number }
+
 export type NoteEvent = {
 	read time: number,
 	read lane: number,

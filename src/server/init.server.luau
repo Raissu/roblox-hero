@@ -183,7 +183,7 @@ cleanup:Add(net.NoteHitReport.OnServerEvent:Connect(function(player: Player, pac
 		return
 	end
 	local room = memberships[player]
-	if room and room.scoring and room.members[player] ~= "Audience" then
+	if room and room.scoring and Types.Instrument(room.members[player]) then
 		room.scoring.Report(player, packet)
 	end
 end))

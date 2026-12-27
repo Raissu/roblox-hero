@@ -55,7 +55,8 @@ function SoundTechService.activate(room: Stage.Room, arena: Model, player: Playe
 		trigger(devices, action)
 	end
 	-- Um comando no pulso vale o dobro. A pontuação técnica é independente da banda.
-	local beats = elapsed * 2 * Catalog.ById[clock.song].speed
+	local tempo = Catalog.TempoAt(Catalog.ById[clock.song], elapsed)
+	local beats = tempo.beat + (elapsed - tempo.time) / tempo.period
 	show.points += if math.abs(beats - math.round(beats)) <= 0.16 then 100 else 50
 	return true
 end

@@ -5,6 +5,7 @@ local Shared = game:GetService("ReplicatedStorage").Shared
 local Cleanup = require(Shared.Util.Cleanup)
 local Lobby = require(Shared.Types.LobbyTypes)
 local Types = require(Shared.Types.RhythmTypes)
+local Catalog = require(Shared.Songs.Catalog)
 local Config = require(Shared.Config.RhythmConfig)
 local Engine = require(script.Parent.Parent.Rhythm.NoteTrackEngine)
 local T = require(script.Parent.DesignTokens)
@@ -73,7 +74,7 @@ local function calibration(panel: Frame, cleanup: Cleanup.Cleanup, offsets: Type
 	row(148, "VISUAL", "visualOffsetMs")
 end
 
-function HighwayHUD.new(entries: { Engine.Occurrence }, offsets: Types.OffsetSettings, instrument: string, duration: number, practice: boolean)
+function HighwayHUD.new(entries: { Engine.Occurrence }, offsets: Types.OffsetSettings, instrument: string, trackId: string, practice: boolean)
 	local cleanup = Cleanup.new()
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "HighwayHUD"
@@ -118,14 +119,15 @@ function HighwayHUD.new(entries: { Engine.Occurrence }, offsets: Types.OffsetSet
 		label(canvas, "+ Visual atrasa as notas", 756, 484, 245, 24, 15, T.Muted, T.Label)
 	else
 		label(panel, "BANDA", 16, 12, 206, 38, 23, T.Ivory, T.Display)
-		for i, role in { "Guitar", "Bass", "Drums", "Vocals" } do
+		for i, role in { "Guitar", "Bass", "Drums" } do
 			local y = 56 + (i - 1) * 42
 			label(panel, Lobby.Labels[role], 16, y, 100, 38, 16, T.Muted, T.Label)
 			live[role] = label(panel, "—", 126, y, 100, 38, 18, T.Ivory, T.Digits)
 		end
 	end
 	label(canvas, string.upper(Lobby.Labels[instrument]), 756, 88, 230, 38, 29, T.Ivory, T.Display)
-	label(canvas, string.format("%d BPM   /   %.0f s", 1440 / duration, duration), 758, 130, 240, 25, 16, T.Muted, T.Digits)
+	local song = Catalog.ById[trackId]
+	label(canvas, song.title .. "  /  " .. tostring(math.floor(song.durationSeconds)) .. " s", 758, 130, 240, 25, 16, T.Muted, T.Digits)
 	local band = label(canvas, "BANDA   /   0", 756, 567, 242, 32, 15, T.Ivory, T.Label)
 
 	local highway = frame(canvas, "Highway", 280, 40, 440, height, T.Steel)
@@ -140,71 +142,94 @@ function HighwayHUD.new(entries: { Engine.Occurrence }, offsets: Types.OffsetSet
 		table.insert(keys, pad)
 	end
 	frame(highway, "Strike", 0, line - 2, 440, 4, T.Safety)
+	local horizon = (line + 9) / Config.ScrollSpeed
 	local beats: { Frame } = {}
-	for index = 1, 4 do
-		local beat = frame(highway, "Beat", 0, 0, 440, 1, T.Rule)
-		table.insert(beats, beat)
+	local times: { number } = {}
+	local shortest = math.huge
+	for i, tempo in song.tempo do
+		shortest = math.min(shortest, tempo.period)
+		local following = song.tempo[i + 1]
+		local limit = if following then following.beat else tempo.beat + (song.durationSeconds - tempo.time) / tempo.period
+		for pulse = math.ceil(tempo.beat), math.ceil(limit) - 1 do
+			table.insert(times, tempo.time + (pulse - tempo.beat) * tempo.period)
+		end
+	end
+	for _ = 1, math.ceil(horizon / shortest) + 1 do
+		table.insert(beats, frame(highway, "Beat", 0, 0, 440, 1, T.Rule))
 	end
 
-	-- Pool fixo para o loop: cada ocorrência reutiliza seu par cabeça/cauda.
+	-- Dimensione pela maior janela simultânea, incluindo sustenidos anteriores.
 	local pool = frame(highway, "Notes", 0, 0, 440, line, T.Steel)
 	pool.ClipsDescendants = true
 	pool.BackgroundTransparency = 1
 	local heads: { Frame } = {}
-	local tails: { [number]: Frame } = {}
-	for index, entry in entries do
-		local note = entry.note
-		local x = (note.lane - 1) * width
-		if note.duration > 0 then
-			tails[index] = frame(pool, "Hold", x + 34, 0, 20, 1, T.Safety)
-			tails[index].Visible = false
+	local tails: { Frame } = {}
+	local first = 1
+	local span = horizon + 2 * Config.MaxOffsetMs / 1000
+	for i, entry in entries do
+		while entries[first].note.time + entries[first].note.duration < entry.time - span do
+			first += 1
 		end
-		local head = frame(pool, "Note", x + 8, 0, 72, 18, if note.kind == "hopo" then T.Safety else T.Ivory)
-		frame(head, "Notch", 5, 6, 62, 5, T.Coal)
-		head.Visible = false
-		heads[index] = head
+		if i - first + 1 > #heads then
+			local tail = frame(pool, "Hold", 0, 0, 20, 1, T.Safety)
+			local head = frame(pool, "Note", 0, 0, 72, 18, T.Ivory)
+			frame(head, "Notch", 5, 6, 62, 5, T.Coal)
+			head.Visible, tail.Visible = false, false
+			table.insert(heads, head)
+			table.insert(tails, tail)
+		end
 	end
 
+	local beatIndex = 1
+	local cursor = 1
+	local previous = -math.huge
 	local function render(now: number)
-		local phase = (now - offsets.visualOffsetMs / 1000) % 0.5
-		for index, beat in beats do
-			beat.Position = UDim2.fromOffset(0, line + (phase - (index - 1) * 0.5) * Config.ScrollSpeed)
+		local visual = now - offsets.visualOffsetMs / 1000
+		if visual < previous then
+			beatIndex, cursor = 1, 1
 		end
-		for index, entry in entries do
-			local head = heads[index]
-			local tail = tails[index]
-			head.Visible = false
-			if tail then
-				tail.Visible = false
+		previous = visual
+		while times[beatIndex] and times[beatIndex] < visual do
+			beatIndex += 1
+		end
+		for i, beat in beats do
+			local time = times[beatIndex + i - 1]
+			beat.Visible = time ~= nil and time <= visual + horizon
+			if beat.Visible then
+				beat.Position = UDim2.fromOffset(0, line - (time - visual) * Config.ScrollSpeed)
 			end
-
-			-- O juiz retira as notas já consumidas da janela temporal.
-			-- Descarte a ocorrência antiga antes de reposicionar o par reciclado.
-			local remaining = entry.time - (now - offsets.visualOffsetMs / 1000)
-			if remaining < 0 and not entry.holding then
+		end
+		for i, head in heads do
+			head.Visible, tails[i].Visible = false, false
+		end
+		while entries[cursor] and entries[cursor].note.time + entries[cursor].note.duration < visual - span do
+			cursor += 1
+		end
+		local used = 0
+		for i = cursor, #entries do
+			local entry = entries[i]
+			if entry.note.time > visual + horizon then
+				break
+			end
+			if entry.time == math.huge or (entry.time < visual and not entry.holding) then
 				continue
 			end
-			if remaining * Config.ScrollSpeed > line + 9 then
-				continue
-			end
+			used += 1
+			local head, tail = heads[used], tails[used]
+			local x = (entry.note.lane - 1) * width
 			local y = Engine.position(entry, now, line, offsets.visualOffsetMs)
-			if entry.holding then
-				local endY = y - entry.note.duration * Config.ScrollSpeed
-				if tail and endY < line then
-					tail.Position = UDim2.fromOffset(tail.Position.X.Offset, endY)
-					tail.Size = UDim2.fromOffset(20, line - endY)
-					tail.Visible = true
-				end
-				continue
-			end
-			head.Position = UDim2.fromOffset(head.Position.X.Offset, y - 9)
-			if tail then
-				local length = entry.note.duration * Config.ScrollSpeed
-				tail.Position = UDim2.fromOffset(tail.Position.X.Offset, y - length)
-				tail.Size = UDim2.fromOffset(20, length)
+			local endY = y - entry.note.duration * Config.ScrollSpeed
+			local bottom = if entry.holding then line else y
+			if endY < bottom then
+				tail.Position = UDim2.fromOffset(x + 34, endY)
+				tail.Size = UDim2.fromOffset(20, bottom - endY)
 				tail.Visible = true
 			end
-			head.Visible = true
+			if not entry.holding then
+				head.BackgroundColor3 = if entry.note.kind == "hopo" then T.Safety else T.Ivory
+				head.Position = UDim2.fromOffset(x + 8, y - 9)
+				head.Visible = true
+			end
 		end
 	end
 

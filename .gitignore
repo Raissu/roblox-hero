@@ -12,3 +12,4 @@ sourcemap.json
 .cache/
 build/
 logs/
+__pycache__/
