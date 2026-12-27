@@ -6,7 +6,7 @@ local Shared = game:GetService("ReplicatedStorage").Shared
 local Cleanup = require(Shared.Util.Cleanup)
 local AudioTypes = require(Shared.Types.AudioTypes)
 local Types = require(Shared.Types.RhythmTypes)
-local Chart = require(Shared.Songs.DemoChart)
+local Lobby = require(Shared.Types.LobbyTypes)
 local Engine = require(script.Parent.NoteTrackEngine)
 local InputJudge = require(script.Parent.InputJudge)
 local HighwayHUD = require(script.Parent.Parent.UI.HighwayHUD)
@@ -16,33 +16,30 @@ local RhythmSessionController = {}
 function RhythmSessionController.new(
 	getTime: () -> number?,
 	instrument: AudioTypes.Stem,
-	setMissed: (AudioTypes.Stem, boolean) -> ()
+	setMissed: (AudioTypes.Stem, boolean) -> (),
+	chart: Types.ChartData,
+	offsets: Types.OffsetSettings,
+	report: (number, Types.HitJudgement | "Release", number) -> (),
+	practice: boolean
 )
 	local cleanup = Cleanup.new()
-	local offsets: Types.OffsetSettings = { audioOffsetMs = 0, visualOffsetMs = 0 }
-	local entries = Engine.new(Chart)
-	local hud = HighwayHUD.new(entries, offsets)
-	local active = true
+	local entries = Engine.new(chart)
+	local hud = HighwayHUD.new(entries, offsets, instrument, chart.duration, practice)
 	local running = false
 	hud.SetVisible(false)
 
-	local function clock(): number?
-		return if active then getTime() else nil
-	end
-
-	-- Prévia local da sessão individual, sem recompensas ou gravação de recordes.
-	local function feedback(hit: Types.HitJudgement, score: Types.ScoreSnapshot, delta: number?)
+	local function feedback(hit: Types.HitJudgement, delta: number?)
 		setMissed(instrument, hit == "Miss")
-		hud.Feedback(hit, score, delta)
+		hud.Feedback(hit, delta)
 	end
-	local judge = InputJudge.new(entries, Chart.duration, clock, offsets, feedback, hud.Highlight)
+	local judge = InputJudge.new(entries, getTime, offsets, feedback, hud.Highlight, report)
 
 	-- A e S também são comandos de movimento. Zere o deslocamento após os
 	-- controles padrão sem consumir as entradas de teclado do instrumento.
 	local movementBinding = "BloxHeroStageMovement"
 	RunService:BindToRenderStep(movementBinding, Enum.RenderPriority.Input.Value + 1, function()
 		local character = Players.LocalPlayer.Character
-		if active and running and character then
+		if running and character then
 			local humanoid = character:FindFirstChildOfClass("Humanoid")
 			if humanoid then
 				humanoid:Move(Vector3.zero)
@@ -51,7 +48,7 @@ function RhythmSessionController.new(
 	end)
 
 	cleanup:Add(RunService.PreRender:Connect(function()
-		local now = clock()
+		local now = getTime()
 		if not now then
 			if running then
 				judge.Reset()
@@ -71,8 +68,8 @@ function RhythmSessionController.new(
 	end))
 
 	return table.freeze({
-		SetRole = function(role: AudioTypes.ListenerRole)
-			active = role == "Musician"
+		Reconcile = function(score: Lobby.Score, board: Lobby.Board)
+			hud.Reconcile(score, board)
 		end,
 		Destroy = function()
 			RunService:UnbindFromRenderStep(movementBinding)

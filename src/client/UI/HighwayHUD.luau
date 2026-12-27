@@ -3,6 +3,7 @@
 local Players = game:GetService("Players")
 local Shared = game:GetService("ReplicatedStorage").Shared
 local Cleanup = require(Shared.Util.Cleanup)
+local Lobby = require(Shared.Types.LobbyTypes)
 local Types = require(Shared.Types.RhythmTypes)
 local Config = require(Shared.Config.RhythmConfig)
 local Engine = require(script.Parent.Parent.Rhythm.NoteTrackEngine)
@@ -72,7 +73,7 @@ local function calibration(panel: Frame, cleanup: Cleanup.Cleanup, offsets: Type
 	row(148, "VISUAL", "visualOffsetMs")
 end
 
-function HighwayHUD.new(entries: { Engine.Occurrence }, offsets: Types.OffsetSettings)
+function HighwayHUD.new(entries: { Engine.Occurrence }, offsets: Types.OffsetSettings, instrument: string, duration: number, practice: boolean)
 	local cleanup = Cleanup.new()
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "HighwayHUD"
@@ -109,13 +110,23 @@ function HighwayHUD.new(entries: { Engine.Occurrence }, offsets: Types.OffsetSet
 
 	local panel = frame(canvas, "Soundcheck", 756, 200, 234, 240, T.Steel)
 	frame(panel, "Stripe", 0, 0, 234, 5, T.Safety)
-	label(panel, "SOUNDCHECK", 16, 12, 206, 38, 23, T.Ivory, T.Display)
-	calibration(panel, cleanup, offsets)
-	label(canvas, "GUITARRA", 756, 88, 230, 38, 29, T.Ivory, T.Display)
-	label(canvas, "120 BPM   /   LOOP 12 s", 758, 130, 240, 25, 16, T.Muted, T.Digits)
-	label(canvas, "+ Áudio corrige toque tardio", 756, 458, 245, 24, 15, T.Muted, T.Label)
-	label(canvas, "+ Visual atrasa as notas", 756, 484, 245, 24, 15, T.Muted, T.Label)
-	label(canvas, "F4   /   OUVIR DA PLATEIA", 756, 567, 242, 32, 15, T.Ivory, T.Label)
+	local live: { [string]: TextLabel } = {}
+	if practice then
+		label(panel, "SOUNDCHECK", 16, 12, 206, 38, 23, T.Ivory, T.Display)
+		calibration(panel, cleanup, offsets)
+		label(canvas, "+ Áudio corrige toque tardio", 756, 458, 245, 24, 15, T.Muted, T.Label)
+		label(canvas, "+ Visual atrasa as notas", 756, 484, 245, 24, 15, T.Muted, T.Label)
+	else
+		label(panel, "BANDA", 16, 12, 206, 38, 23, T.Ivory, T.Display)
+		for i, role in { "Guitar", "Bass", "Drums", "Vocals" } do
+			local y = 56 + (i - 1) * 42
+			label(panel, Lobby.Labels[role], 16, y, 100, 38, 16, T.Muted, T.Label)
+			live[role] = label(panel, "—", 126, y, 100, 38, 18, T.Ivory, T.Digits)
+		end
+	end
+	label(canvas, string.upper(Lobby.Labels[instrument]), 756, 88, 230, 38, 29, T.Ivory, T.Display)
+	label(canvas, string.format("%d BPM   /   %.0f s", 1440 / duration, duration), 758, 130, 240, 25, 16, T.Muted, T.Digits)
+	local band = label(canvas, "BANDA   /   0", 756, 567, 242, 32, 15, T.Ivory, T.Label)
 
 	local highway = frame(canvas, "Highway", 280, 40, 440, height, T.Steel)
 	highway.ClipsDescendants = true
@@ -167,7 +178,7 @@ function HighwayHUD.new(entries: { Engine.Occurrence }, offsets: Types.OffsetSet
 				tail.Visible = false
 			end
 
-			-- Ao consumir a nota, o juiz avança entry.time para a próxima volta.
+			-- O juiz retira as notas já consumidas da janela temporal.
 			-- Descarte a ocorrência antiga antes de reposicionar o par reciclado.
 			local remaining = entry.time - (now - offsets.visualOffsetMs / 1000)
 			if remaining < 0 and not entry.holding then
@@ -197,10 +208,7 @@ function HighwayHUD.new(entries: { Engine.Occurrence }, offsets: Types.OffsetSet
 		end
 	end
 
-	local function feedback(hit: Types.HitJudgement, score: Types.ScoreSnapshot, delta: number?)
-		points.Text = string.format("%06d", score.points)
-		combo.Text = tostring(score.combo)
-		multiplier.Text = tostring(score.multiplier) .. "x"
+	local function feedback(hit: Types.HitJudgement, delta: number?)
 		judgement.Text = string.upper(hit)
 		judgement.TextColor3 = if hit == "Miss" then T.Rust elseif hit == "Perfect" then T.Safety else T.Ivory
 		timing.Text = if delta then string.format("%+.0f ms", delta) else ""
@@ -214,6 +222,18 @@ function HighwayHUD.new(entries: { Engine.Occurrence }, offsets: Types.OffsetSet
 			judgement.Text = "PRONTO"
 			judgement.TextColor3 = T.Ivory
 			timing.Text = ""
+		end,
+		Reconcile = function(score: Lobby.Score, board: Lobby.Board)
+			points.Text = string.format("%06d", score.points)
+			combo.Text = tostring(score.combo)
+			multiplier.Text = tostring(score.multiplier) .. "x"
+			band.Text = string.format("BANDA  %d   /   %d%%", board.total, score.accuracy)
+			for _, other in board.scores do
+				local row = live[other.role]
+				if row then
+					row.Text = tostring(other.points)
+				end
+			end
 		end,
 		Render = render,
 		Feedback = feedback,

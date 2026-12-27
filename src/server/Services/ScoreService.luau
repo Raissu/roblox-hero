@@ -1,0 +1,170 @@
+--!strict
+
+local Shared = game:GetService("ReplicatedStorage").Shared
+local Types = require(Shared.Types.LobbyTypes)
+local Config = require(Shared.Config.RhythmConfig)
+local Catalog = require(Shared.Songs.Catalog)
+local ScoreService = {}
+
+type Performer = {
+	score: Types.Score, sequence: number, lastTime: number, offset: number?,
+	claimed: { [number]: boolean }, holds: { [number]: number }, cursor: number,
+}
+
+local function award(score: Types.Score, points: number)
+	score.attempts += 1
+	score.missed = points == 0
+	if score.missed then
+		score.combo = 0
+		score.multiplier = 1
+	else
+		score.combo += 1
+		score.hits += 1
+		score.multiplier = math.min(1 + math.floor(score.combo / Config.ComboStep), Config.MaxMultiplier)
+		score.points += points * score.multiplier
+	end
+	score.accuracy = math.round(100 * score.hits / score.attempts)
+end
+
+local function validNumber(value: unknown): boolean
+	return type(value) == "number" and value > -math.huge and value < math.huge
+end
+
+function ScoreService.new(clock: Types.Clock, members: { [Player]: Types.Role }, practice: boolean)
+	local notes = Catalog.ById[clock.song].chart.notes
+	local performers: { [Player]: Performer } = {}
+	local board: Types.Board = { session = clock.id, total = 0, mvp = "—", scores = {} }
+	for player, role in members do
+		if role == "Engineer" or role == "Audience" then
+			continue
+		end
+		local score: Types.Score = {
+			role = role, name = player.DisplayName, points = 0, combo = 0, multiplier = 1,
+			hits = 0, attempts = 0, accuracy = 0, missed = false,
+		}
+		board.scores[tostring(player.UserId)] = score
+		performers[player] = { score = score, sequence = 0, lastTime = 0, claimed = {}, holds = {}, cursor = 1 }
+	end
+
+	-- Eventos confiáveis chegam em ordem. Feche as janelas anteriores antes
+	-- de creditar uma entrada nova, mesmo entre dois ticks do placar.
+	local function expire(actor: Performer, elapsed: number)
+		while actor.cursor <= #notes do
+			local index = actor.cursor
+			if elapsed <= notes[index].time + Config.GoodMs / 1000 + 0.000001 then
+				break
+			end
+			if not actor.claimed[index] then
+				actor.claimed[index] = true
+				award(actor.score, 0)
+			end
+			actor.cursor += 1
+		end
+	end
+
+	local function report(player: Player, packet: Types.NoteHitReport): boolean
+		local actor = performers[player]
+		if not actor or type(packet) ~= "table" or packet.session ~= clock.id then
+			return false
+		end
+		local index = packet.noteIndex
+		local stamp = packet.timestamp
+		local sequence = packet.sequence
+		if not validNumber(index) or index % 1 ~= 0 or not validNumber(stamp)
+			or not validNumber(sequence) or sequence % 1 ~= 0 or sequence <= actor.sequence
+			or sequence > actor.sequence + 100 or stamp < actor.lastTime then
+			return false
+		end
+		local offset = if packet.audioOffsetMs == nil then 0 else packet.audioOffsetMs
+		if not validNumber(offset) or math.abs(offset) > Config.MaxOffsetMs or offset % Config.OffsetStepMs ~= 0
+			or (not practice and actor.offset ~= nil and actor.offset ~= offset) then
+			return false
+		end
+		local now = workspace:GetServerTimeNow()
+		local elapsed = stamp - clock.start - offset / 1000
+		local latency = math.clamp(player:GetNetworkPing() + 0.12, 0.15, 0.45)
+		if now < clock.start or elapsed < 0 or elapsed > clock.duration
+			or stamp > now + 0.04 or now - stamp > latency then
+			return false
+		end
+		local note = notes[index]
+		if index == 0 and packet.judgement == "Miss" then
+			expire(actor, elapsed)
+			award(actor.score, 0)
+		elseif not note then
+			return false
+		elseif packet.judgement == "Release" then
+			local points = actor.holds[index]
+			if not points or elapsed > note.time + note.duration + 0.1 then
+				return false
+			end
+			expire(actor, elapsed)
+			actor.holds[index] = nil
+			local sustained = elapsed >= note.time + note.duration - Config.ReleaseGraceMs / 1000
+			award(actor.score, if sustained then points else 0)
+		else
+			if actor.claimed[index] or (packet.judgement ~= "Perfect" and packet.judgement ~= "Good") then
+				return false
+			end
+			local delta = math.abs(elapsed - note.time) * 1000
+			if delta > Config.GoodMs + 0.001 then
+				return false
+			end
+			expire(actor, elapsed)
+			actor.claimed[index] = true
+			local points = if delta <= Config.PerfectMs + 0.001 then 100 else 50
+			if note.duration > 0 then
+				actor.holds[index] = points
+				actor.score.missed = false
+			else
+				award(actor.score, points)
+			end
+		end
+		actor.offset = offset
+		actor.sequence = sequence
+		actor.lastTime = stamp
+		return true
+	end
+
+	local function snapshot(final: boolean): Types.Board
+		local elapsed = workspace:GetServerTimeNow() - clock.start
+		for _, actor in performers do
+			local adjusted = elapsed - (actor.offset or Config.MaxOffsetMs) / 1000
+			expire(actor, if final then math.huge else adjusted - 0.45)
+			for index in actor.holds do
+				local note = notes[index]
+				if final or adjusted > note.time + note.duration + 0.55 then
+					actor.holds[index] = nil
+					award(actor.score, 0)
+				end
+			end
+		end
+		local best = 0
+		board.total = 0
+		for _, score in board.scores do
+			board.total += score.points
+			if score.points > best then
+				board.mvp = score.name
+				best = score.points
+			end
+		end
+		return board
+	end
+
+	return table.freeze({
+		Report = report,
+		Retire = function(player: Player)
+			local actor = performers[player]
+			if actor then
+				actor.score.missed = false
+				performers[player] = nil
+			end
+		end,
+		Snapshot = snapshot,
+		Destroy = function()
+			table.clear(performers)
+		end,
+	})
+end
+
+return table.freeze(ScoreService)
