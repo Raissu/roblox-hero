@@ -31,11 +31,11 @@ function RhythmSessionController.new(
 	local running = false
 	hud.SetVisible(false)
 
-	local function feedback(hit: Types.HitJudgement, delta: number?)
+	local function feedback(hit: Types.HitJudgement, delta: number?, lane: number)
 		setMissed(instrument, hit == "Miss")
-		hud.Feedback(hit, delta)
+		hud.Feedback(hit, delta, lane)
 	end
-	local judge = InputJudge.new(entries, getTime, offsets, feedback, hud.Highlight, report)
+	local judge = InputJudge.new(entries, getTime, offsets, hud.Retire, feedback, hud.Highlight, report)
 
 	-- A e S também são comandos de movimento. Zere o deslocamento após os
 	-- controles padrão sem consumir as entradas de teclado do instrumento.
@@ -66,8 +66,10 @@ function RhythmSessionController.new(
 			hud.SetVisible(true)
 			running = true
 		end
+		debug.profilebegin("BloxHero.Highway")
 		judge.Advance(now)
 		hud.Render(now)
+		debug.profileend()
 	end))
 
 	return table.freeze({

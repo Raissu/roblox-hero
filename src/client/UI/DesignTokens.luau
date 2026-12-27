@@ -8,6 +8,10 @@ return table.freeze({
 	Safety = Color3.fromHex("F1B735"),
 	Muted = Color3.fromHex("ADA99E"),
 	Rule = Color3.fromHex("494844"),
+	Lanes = table.freeze({
+		Color3.fromHex("56D895"), Color3.fromHex("FF6053"), Color3.fromHex("FFD14A"),
+		Color3.fromHex("61BFFF"), Color3.fromHex("FF953D"),
+	}),
 	Display = Enum.Font.GothamBlack,
 	Label = Enum.Font.GothamBold,
 	Digits = Enum.Font.RobotoMono,

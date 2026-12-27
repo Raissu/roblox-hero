@@ -21,97 +21,110 @@ function InputJudge.new(
 	entries: { Engine.Occurrence },
 	getTime: () -> number?,
 	offsets: Types.OffsetSettings,
-	feedback: (Types.HitJudgement, number?) -> (),
+	retire: (number) -> (),
+	feedback: (Types.HitJudgement, number?, number) -> (),
 	highlight: (number, boolean) -> (),
 	report: (number, Types.HitJudgement | "Release", number) -> ()
 )
 	local cleanup = Cleanup.new()
 	local down: { [number]: Enum.KeyCode } = {}
 	local started = false
-
-	local function consume(entry: Engine.Occurrence)
-		entry.holding = false
-		entry.time = math.huge
-	end
+	local first = 1
+	local window = Config.GoodMs / 1000
+	local holds: { [number]: Engine.Occurrence } = {}
 
 	local function reset()
+		first = 1
 		started = false
+		table.clear(holds)
 		for lane in down do
 			highlight(lane, false)
 		end
 		table.clear(down)
 		for _, entry in entries do
-			entry.holding = false
-			entry.time = entry.note.time
+			retire(entry.index)
+			entry.status = "Pending"
+		end
+	end
+
+	local function endHold(entry: Engine.Occurrence, now: number)
+		local note = entry.note
+		local early = now < note.time + note.duration - Config.ReleaseGraceMs / 1000
+		holds[note.lane] = nil
+		Engine.finish(entry, if early then "Missed" else "Hit", retire)
+		report(entry.index, "Release", now)
+		if early then
+			feedback("Miss", nil, note.lane)
 		end
 	end
 
 	local function advance(clock: number): number
-		-- Positivo compensa entradas tardias. O offset visual não afeta a pontuação.
 		local now = clock - offsets.audioOffsetMs / 1000
-		if not started then
-			for _, entry in entries do
-				local elapsed = now - entry.note.time - Config.GoodMs / 1000
-				entry.time = if elapsed > 0 then math.huge else entry.note.time
+		for _, entry in holds do
+			if now >= entry.note.time + entry.note.duration then
+				endHold(entry, now)
 			end
-			started = true
 		end
-		for _, entry in entries do
-			if entry.holding then
-				if now >= entry.time + entry.note.duration then
-					report(entry.index, "Release", now)
-					consume(entry)
+		-- O chart é ordenado. Na entrada tardia, descarte o passado sem penalizar.
+		while first <= #entries do
+			local entry = entries[first]
+			if now <= entry.note.time + window then
+				break
+			end
+			if entry.status == "Pending" then
+				Engine.finish(entry, "Missed", retire)
+				if started then
+					feedback("Miss", nil, entry.note.lane)
 				end
-			elseif now > entry.time + Config.GoodMs / 1000 then
-				feedback("Miss", nil)
-				entry.time = math.huge
 			end
+			first += 1
 		end
+		started = true
 		return now
 	end
 
 	local function press(lane: number, now: number)
 		local closest: Engine.Occurrence? = nil
 		local best = math.huge
-		for _, entry in entries do
-			if entry.note.lane == lane and not entry.holding then
-				local delta = math.abs(entry.time - now)
+		for i = first, #entries do
+			local entry = entries[i]
+			if entry.note.time > now + window then
+				break
+			end
+			if entry.status == "Pending" and entry.note.lane == lane then
+				local delta = math.abs(entry.note.time - now)
 				if delta < best then
 					closest = entry
 					best = delta
 				end
 			end
 		end
-		if not closest or now < closest.time - Config.GoodMs / 1000 then
+		if not closest then
 			report(0, "Miss", now)
-			feedback("Miss", nil)
+			feedback("Miss", nil, lane)
 			return
 		end
-		local perfect = now >= closest.time - Config.PerfectMs / 1000 and now <= closest.time + Config.PerfectMs / 1000
-		report(closest.index, if perfect then "Perfect" else "Good", now)
-		feedback(if perfect then "Perfect" else "Good", (now - closest.time) * 1000)
-		if closest.note.duration > 0 then
-			closest.holding = true
+		local note = closest.note
+		local hit: Types.HitJudgement = if best * 1000 <= Config.PerfectMs + 0.001 then "Perfect" else "Good"
+		if note.duration > 0 then
+			closest.status = "Holding"
+			holds[lane] = closest
 		else
-			consume(closest)
+			Engine.finish(closest, "Hit", retire)
 		end
+		report(closest.index, hit, now)
+		feedback(hit, (now - note.time) * 1000, lane)
 	end
 
 	local function release(lane: number)
 		down[lane] = nil
 		highlight(lane, false)
 		local clock = getTime()
-		if not clock then
-			return
-		end
-		local now = advance(clock)
-		for _, entry in entries do
-			if entry.holding and entry.note.lane == lane then
-				report(entry.index, "Release", now)
-				if now < entry.time + entry.note.duration - Config.ReleaseGraceMs / 1000 then
-					feedback("Miss", nil)
-				end
-				consume(entry)
+		if clock then
+			local now = advance(clock)
+			local entry = holds[lane]
+			if entry then
+				endHold(entry, now)
 			end
 		end
 	end
