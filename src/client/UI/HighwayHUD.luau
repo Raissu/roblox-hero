@@ -136,15 +136,19 @@ function HighwayHUD.new(entries: { Engine.Occurrence }, offsets: Types.OffsetSet
 	end
 
 	-- Pool fixo para o loop: cada ocorrência reutiliza seu par cabeça/cauda.
+	local pool = frame(highway, "Notes", 0, 0, 440, line, T.Steel)
+	pool.ClipsDescendants = true
+	pool.BackgroundTransparency = 1
 	local heads: { Frame } = {}
 	local tails: { [number]: Frame } = {}
 	for index, entry in entries do
 		local note = entry.note
 		local x = (note.lane - 1) * width
 		if note.duration > 0 then
-			tails[index] = frame(highway, "Hold", x + 34, 0, 20, 1, T.Safety)
+			tails[index] = frame(pool, "Hold", x + 34, 0, 20, 1, T.Safety)
+			tails[index].Visible = false
 		end
-		local head = frame(highway, "Note", x + 8, 0, 72, 18, if note.kind == "hopo" then T.Safety else T.Ivory)
+		local head = frame(pool, "Note", x + 8, 0, 72, 18, if note.kind == "hopo" then T.Safety else T.Ivory)
 		frame(head, "Notch", 5, 6, 62, 5, T.Coal)
 		head.Visible = false
 		heads[index] = head
@@ -156,23 +160,40 @@ function HighwayHUD.new(entries: { Engine.Occurrence }, offsets: Types.OffsetSet
 			beat.Position = UDim2.fromOffset(0, line + (phase - (index - 1) * 0.5) * Config.ScrollSpeed)
 		end
 		for index, entry in entries do
-			local y = Engine.position(entry, now, line, offsets.visualOffsetMs)
-			local endY = y - entry.note.duration * Config.ScrollSpeed
 			local head = heads[index]
-			local visible = y >= -9 and endY <= height + 9
-			head.Visible = visible
 			local tail = tails[index]
+			head.Visible = false
 			if tail then
-				tail.Visible = visible
+				tail.Visible = false
 			end
-			if visible then
-				local hitY = if entry.holding then line else y
-				head.Position = UDim2.fromOffset(head.Position.X.Offset, hitY - 9)
-				if tail then
+
+			-- Ao consumir a nota, o juiz avança entry.time para a próxima volta.
+			-- Descarte a ocorrência antiga antes de reposicionar o par reciclado.
+			local remaining = entry.time - (now - offsets.visualOffsetMs / 1000)
+			if remaining < 0 and not entry.holding then
+				continue
+			end
+			if remaining * Config.ScrollSpeed > line + 9 then
+				continue
+			end
+			local y = Engine.position(entry, now, line, offsets.visualOffsetMs)
+			if entry.holding then
+				local endY = y - entry.note.duration * Config.ScrollSpeed
+				if tail and endY < line then
 					tail.Position = UDim2.fromOffset(tail.Position.X.Offset, endY)
-					tail.Size = UDim2.fromOffset(20, math.max(0, hitY - endY))
+					tail.Size = UDim2.fromOffset(20, line - endY)
+					tail.Visible = true
 				end
+				continue
 			end
+			head.Position = UDim2.fromOffset(head.Position.X.Offset, y - 9)
+			if tail then
+				local length = entry.note.duration * Config.ScrollSpeed
+				tail.Position = UDim2.fromOffset(tail.Position.X.Offset, y - length)
+				tail.Size = UDim2.fromOffset(20, length)
+				tail.Visible = true
+			end
+			head.Visible = true
 		end
 	end
 
