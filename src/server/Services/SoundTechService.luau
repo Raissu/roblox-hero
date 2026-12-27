@@ -29,7 +29,7 @@ local function trigger(devices: Instance, action: string)
 	end
 end
 
-function SoundTechService.activate(room: Stage.Room, arena: Model, player: Player, session: string, action: string): boolean
+function SoundTechService.activate(room: Stage.Room, arena: Model, player: Player, session: string, action: string, db: number?): boolean
 	local clock = room.clock
 	local board = room.board
 	local cooldown = Config.Cooldowns[action]
@@ -43,17 +43,30 @@ function SoundTechService.activate(room: Stage.Room, arena: Model, player: Playe
 	if elapsed < 0 or elapsed >= clock.duration or now < (show.readyAt[action] or 0) then
 		return false
 	end
+	if table.find(Config.Channels, action) then
+		if type(db) ~= "number" or db < Config.MinDb or db > Config.MaxDb or db * 2 % 1 ~= 0 then
+			return false
+		end
+		show.gains[action] = db
+		show.readyAt[action] = now + cooldown
+		return true
+	elseif db ~= nil then
+		return false
+	elseif action == "REVERB" or action == "PUNCH" then
+		if action == "REVERB" then
+			show.reverb = not show.reverb
+		else
+			show.punch = not show.punch
+		end
+		show.readyAt[action] = now + cooldown
+		return true
+	end
 	local devices = arena:FindFirstChild("ShowFX")
 	if not devices then
 		return false
 	end
 	show.readyAt[action] = now + cooldown
-	if action == "MIX_PRESET" then
-		local index = table.find(Config.Presets, show.preset) or 1
-		show.preset = Config.Presets[index % #Config.Presets + 1]
-	else
-		trigger(devices, action)
-	end
+	trigger(devices, action)
 	-- Um comando no pulso vale o dobro. A pontuação técnica é independente da banda.
 	local tempo = Catalog.TempoAt(Catalog.ById[clock.song], elapsed)
 	local beats = tempo.beat + (elapsed - tempo.time) / tempo.period

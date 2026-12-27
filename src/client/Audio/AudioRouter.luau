@@ -15,16 +15,34 @@ function AudioRouter.new(faders: { [AudioTypes.Stem]: AudioFader }, arenaName: s
 	output.Parent = SoundService
 	cleanup:Add(output)
 
-	local function route(target: Instance)
-		for _, fader in faders do
-			local wire = Instance.new("Wire")
-			wire.SourceInstance = fader
-			wire.TargetInstance = target
-			wire.Parent = output
-		end
+	local reverb: AudioReverb? = nil
+	local punch: AudioCompressor? = nil
+	local function wire(source: Instance, target: Instance)
+		local link = Instance.new("Wire")
+		link.SourceInstance = source
+		link.TargetInstance = target
+		link.Parent = output
 	end
 
 	if role == "Audience" then
+		local room = Instance.new("AudioReverb")
+		room.Bypass = true
+		room.WetLevel = -16
+		room.DryLevel = 0
+		room.DecayTime = 1.8
+		room.Parent = output
+		reverb = room
+		local bus = Instance.new("AudioCompressor")
+		bus.Bypass = true
+		bus.Threshold = -20
+		bus.Ratio = 2
+		bus.MakeupGain = 1.5
+		bus.Parent = output
+		punch = bus
+		for stem, fader in faders do
+			wire(fader, if stem == "Drums" or stem == "Bass" then bus else room)
+		end
+		wire(bus, room)
 		local listener = Instance.new("AudioListener")
 		listener.AudioInteractionGroup = "BloxHeroStage"
 		local function attach()
@@ -33,10 +51,7 @@ function AudioRouter.new(faders: { [AudioTypes.Stem]: AudioFader }, arenaName: s
 		attach()
 		cleanup:Add(listener)
 		cleanup:Add(Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(attach))
-		local monitor = Instance.new("Wire")
-		monitor.SourceInstance = listener
-		monitor.TargetInstance = output
-		monitor.Parent = output
+		wire(listener, output)
 
 		-- A arena persistente pode chegar depois do snapshot da sessão.
 		local connected: { [Instance]: boolean } = {}
@@ -53,7 +68,7 @@ function AudioRouter.new(faders: { [AudioTypes.Stem]: AudioFader }, arenaName: s
 			emitter:SetDistanceAttenuation({ [0] = 0.5, [65] = 0.5, [155] = 0 })
 			emitter.Parent = part
 			cleanup:Add(emitter)
-			route(emitter)
+			wire(room, emitter)
 		end
 		cleanup:Add(Workspace.DescendantAdded:Connect(connectTower))
 		local arena = Workspace:FindFirstChild(arenaName)
@@ -64,10 +79,20 @@ function AudioRouter.new(faders: { [AudioTypes.Stem]: AudioFader }, arenaName: s
 			end
 		end
 	else
-		route(output)
+		for _, fader in faders do
+			wire(fader, output)
+		end
 	end
 
 	return table.freeze({
+		SetFX = function(arena: boolean, compression: boolean)
+			if reverb then
+				reverb.Bypass = not arena
+			end
+			if punch then
+				punch.Bypass = not compression
+			end
+		end,
 		Destroy = function()
 			cleanup:Destroy()
 		end,

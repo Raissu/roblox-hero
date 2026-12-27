@@ -20,7 +20,7 @@ function StemMixer.new(track: AudioTypes.TrackConfig, instrument: AudioTypes.Ins
 	local tweens: { [Stem]: Tween } = {}
 	local missed: { [Stem]: boolean } = {}
 	local role: Role = "Musician"
-	local preset = "BALANCED"
+	local gains: { [string]: number } = {}
 	local root = Instance.new("Folder")
 	root.Name = "BloxHeroMixer"
 	root.Parent = SoundService
@@ -62,10 +62,8 @@ function StemMixer.new(track: AudioTypes.TrackConfig, instrument: AudioTypes.Ins
 				gain = Config.MissGain.Others
 			end
 		end
-		if role == "Audience" and preset ~= "BALANCED" then
-			local focus = if preset == "GUITAR_SOLO" then "Guitar" else "Bass"
-			local db = if stem == focus then 2.5 else -1
-			gain *= 10 ^ (db / 20)
+		if role == "Audience" then
+			gain *= 10 ^ ((gains[stem] or 0) / 20)
 		end
 		local previous = tweens[stem]
 		if previous then
@@ -91,11 +89,13 @@ function StemMixer.new(track: AudioTypes.TrackConfig, instrument: AudioTypes.Ins
 		end
 	end
 
-	function mixer.SetPreset(name: string)
-		if role == "Audience" and preset ~= name then
-			preset = name
-			for _, stem in stems do
-				update(stem)
+	function mixer.SetGains(nextGains: { [string]: number })
+		for _, stem in stems do
+			if gains[stem] ~= nextGains[stem] then
+				gains[stem] = nextGains[stem]
+				if role == "Audience" then
+					update(stem)
+				end
 			end
 		end
 	end

@@ -16,6 +16,7 @@ local Rhythm = require(script.Rhythm.RhythmSessionController)
 local DifficultyHUD = require(script.UI.Screens.DifficultyHUD)
 local Menu = require(script.UI.Screens.ModeSelectHUD)
 local Browser = require(script.UI.Screens.GarageBrowserHUD)
+local SongList = require(script.UI.Screens.SongListHUD)
 local Stage = require(script.UI.Screens.StageAndVoteHUD)
 local UI = require(script.UI.Surface)
 local T = require(script.UI.DesignTokens)
@@ -83,7 +84,8 @@ local function perform(clock: Types.Clock, role: Types.Role, practice: boolean, 
 		if board.session ~= clock.id then
 			return
 		end
-		mixer.SetPreset(board.show.preset)
+		mixer.SetGains(board.show.gains)
+		router.SetFX(board.show.reverb, board.show.punch)
 		effects.React(board, false)
 		local errors: { [AudioTypes.Stem]: boolean } = {}
 		for id, score in board.scores do
@@ -122,7 +124,10 @@ local browsing = false
 local pageName = ""
 local current: Types.View? = nil
 
+local notifications, notices = UI.new(true)
+local songs = SongList.new(notifications, send)
 local function show(view: Types.View)
+	songs.Update(view)
 	current = view
 	local clock = view.clock
 	local playing = performance
@@ -157,9 +162,9 @@ local function show(view: Types.View)
 		end
 	end
 	if name == "Room" then
-		page = Stage.new(send, view, function(action)
+		page = Stage.new(send, view, songs.Open, function(action, db)
 			if clock then
-				net.Show:FireServer(clock.id, action)
+				net.Show:FireServer(clock.id, action, db)
 			end
 		end)
 	elseif browsing then
@@ -173,7 +178,6 @@ local function show(view: Types.View)
 	end
 end
 
-local notifications, notices = UI.new(true)
 local gui = notifications:FindFirstAncestorOfClass("ScreenGui")
 if gui then
 	gui.Name = "BloxHeroNotices"
@@ -184,6 +188,7 @@ banner.TextXAlignment = Enum.TextXAlignment.Center
 banner.BackgroundColor3 = T.Rust
 banner.BackgroundTransparency = 0
 banner.Visible = false
+banner.ZIndex = 4
 local serial = 0
 cleanup:Add(net.Notice.OnClientEvent:Connect(function(message: string)
 	serial += 1
@@ -196,6 +201,7 @@ cleanup:Add(net.Notice.OnClientEvent:Connect(function(message: string)
 		end
 	end)
 end))
+cleanup:Add(net.Difficulty.OnClientEvent:Connect(songs.Close))
 local picker = DifficultyHUD.new(notifications, net.Difficulty)
 cleanup:Add(net.State.OnClientEvent:Connect(function(view: Types.View)
 	if not view.mode or view.role ~= "Audience" or (current and current.arena ~= view.arena) then
@@ -207,6 +213,7 @@ cleanup:Add(net.Board.OnClientEvent:Connect(function(board: Types.Board)
 	local playing = performance
 	if playing and playing.Id == board.session then
 		playing.Board(board)
+		songs.Record(board)
 		local screen = page
 		if screen and screen.Board then
 			screen.Board(board)
@@ -218,6 +225,7 @@ script.Destroying:Once(function()
 	cleanup:Destroy()
 	effects.Destroy()
 	picker.Destroy()
+	songs.Destroy()
 	notices:Destroy()
 	if page then
 		page.Destroy()

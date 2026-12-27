@@ -36,7 +36,7 @@ function ScoreService.new(clock: Types.Clock, members: { [Player]: Types.Role },
 	local performers: { [Player]: Performer } = {}
 	local board: Types.Board = {
 		session = clock.id, total = 0, mvp = "—", scores = {}, crew = {},
-		show = { preset = "BALANCED", points = 0, readyAt = {} },
+		show = { gains = { Guitar = 0, Bass = 0, Drums = 0, Backing = 0 }, reverb = false, punch = false, points = 0, readyAt = {} },
 	}
 	local claims: { [string]: { [number]: boolean } } = {}
 	local function join(player: Player, role: Types.Role, difficulty: Types.Difficulty)
