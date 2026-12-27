@@ -33,7 +33,10 @@ end
 function ScoreService.new(clock: Types.Clock, members: { [Player]: Types.Role }, practice: boolean)
 	local notes = Catalog.ById[clock.song].chart.notes
 	local performers: { [Player]: Performer } = {}
-	local board: Types.Board = { session = clock.id, total = 0, mvp = "—", scores = {} }
+	local board: Types.Board = {
+		session = clock.id, total = 0, mvp = "—", scores = {},
+		show = { preset = "BALANCED", points = 0, readyAt = {} },
+	}
 	for player, role in members do
 		if role == "Engineer" or role == "Audience" then
 			continue

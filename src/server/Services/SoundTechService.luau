@@ -1,0 +1,63 @@
+--!strict
+
+local TweenService = game:GetService("TweenService")
+local Shared = game:GetService("ReplicatedStorage").Shared
+local Config = require(Shared.Config.ShowConfig)
+local Catalog = require(Shared.Songs.Catalog)
+local Stage = require(script.Parent.StageService)
+local SoundTechService = {}
+
+local function flash(light: Light, brightness: number, seconds: number)
+	local resting = light.Brightness
+	light.Brightness = brightness
+	local fade = TweenService:Create(light, TweenInfo.new(seconds), { Brightness = resting })
+	fade.Completed:Once(function()
+		fade:Destroy()
+	end)
+	fade:Play()
+end
+
+local function trigger(devices: Instance, action: string)
+	for _, device in devices:GetDescendants() do
+		if device:IsA("ParticleEmitter") and device.Name == action then
+			device:Emit(if action == "CO2_BLAST" then 34 else 42)
+		elseif action == "PYRO_BURST" and device.Name == "Flame" and device:IsA("PointLight") then
+			flash(device, 12, 0.65)
+		elseif action == "STROBE_PULSE" and device.Name == "Pulse" and device:IsA("SpotLight") then
+			flash(device, 28, 0.32)
+		end
+	end
+end
+
+function SoundTechService.activate(room: Stage.Room, arena: Model, player: Player, session: string, action: string): boolean
+	local clock = room.clock
+	local board = room.board
+	local cooldown = Config.Cooldowns[action]
+	if room.phase ~= "Playing" or room.members[player] ~= "Engineer" or not clock
+		or clock.id ~= session or not board or not cooldown then
+		return false
+	end
+	local now = workspace:GetServerTimeNow()
+	local elapsed = now - clock.start
+	local show = board.show
+	if elapsed < 0 or elapsed >= clock.duration or now < (show.readyAt[action] or 0) then
+		return false
+	end
+	local devices = arena:FindFirstChild("ShowFX")
+	if not devices then
+		return false
+	end
+	show.readyAt[action] = now + cooldown
+	if action == "MIX_PRESET" then
+		local index = table.find(Config.Presets, show.preset) or 1
+		show.preset = Config.Presets[index % #Config.Presets + 1]
+	else
+		trigger(devices, action)
+	end
+	-- Um comando no pulso vale o dobro. A pontuação técnica é independente da banda.
+	local beats = elapsed * 2 * Catalog.ById[clock.song].speed
+	show.points += if math.abs(beats - math.round(beats)) <= 0.16 then 100 else 50
+	return true
+end
+
+return table.freeze(SoundTechService)
