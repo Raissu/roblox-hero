@@ -30,7 +30,7 @@ function StageAndVoteHUD.new(send: Types.Send, view: Types.View, catalog: () -> 
 		local header = UI.frame(canvas, "Header", 8, 12, 505, 62, T.Coal)
 		UI.frame(header, "Stripe", 0, 0, 5, 62, T.Rust)
 		local caption = if view.code then "CÓDIGO  " .. view.code else tostring(view.count) .. " NO LOCAL"
-		UI.text(header, string.upper(view.name), 16, 3, 380, 30, 20, T.Ivory, T.Display)
+		UI.text(header, if view.phase == "WaitingForBand" then "AGUARDANDO MÚSICOS" else string.upper(view.name), 16, 3, 380, 30, 20, T.Ivory, T.Display)
 		UI.text(header, caption .. "    /    " .. Types.Labels[view.role], 16, 32, 380, 24, 15, T.Safety, T.Digits)
 		if view.role == "Vocals" then
 			-- A voz espacial padrão do avatar mantém as permissões e o mute do Roblox.

@@ -198,11 +198,15 @@ cleanup:Add(net.Action.OnServerEvent:Connect(function(player: Player, action: st
 		end
 	elseif action == "Release" and value == nil and room.members[player] ~= "Audience" and room.mode ~= "Soundcheck" then
 		seat(player, "Audience")
-	elseif action == "Vote" and value and Catalog.ById[value] and room.phase == "Voting"
+	elseif action == "Vote" and value and Catalog.ById[value] and Stage.hasBand(room) and room.phase == "Voting"
 		and workspace:GetServerTimeNow() < room.endsAt then
 		room.votes[player] = value
 		dirty = true
 	elseif action == "Play" and value and Catalog.ById[value] and room.mode == "Garage" then
+		if not Stage.hasBand(room) then
+			notice(player, "Aguardando músicos. Assuma um instrumento ou o microfone.")
+			return
+		end
 		if room.clock then
 			if room.song == value then
 				return
