@@ -18,8 +18,10 @@ function AudioScheduler.new(players: { AudioPlayer }, track: AudioTypes.TrackCon
 	local pending: AudioNet.State? = nil
 	local deadline = 0
 	local looping = false
+	local origin: number? = nil
 
 	local function stop()
+		origin = nil
 		pending = nil
 		for _, player in players do
 			local action = actions[player]
@@ -73,6 +75,7 @@ function AudioScheduler.new(players: { AudioPlayer }, track: AudioTypes.TrackCon
 			return
 		end
 
+		origin = mixerStart - position - track.chartOffsetSeconds
 		local region = NumberRange.new(0, state.duration)
 		for _, player in players do
 			player.PlaybackRegion = region
@@ -115,6 +118,18 @@ function AudioScheduler.new(players: { AudioPlayer }, track: AudioTypes.TrackCon
 
 	return table.freeze({
 		ReportDrift = reportDrift,
+		-- Tempo contínuo, inclusive na virada do loop e na contagem inicial.
+		GetTime = function(): number?
+			local start = origin
+			if not start then
+				return nil
+			end
+			local elapsed = SoundService:GetMixerTime() - start
+			if not looping and elapsed >= track.durationSeconds then
+				return nil
+			end
+			return elapsed
+		end,
 		Destroy = function()
 			cleanup:Destroy()
 			stop()
