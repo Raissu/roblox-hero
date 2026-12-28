@@ -2,6 +2,9 @@
 
 return table.freeze({
 	Panel = Color3.fromHex("424447"),
+	Chrome = Color3.fromHex("F2F1E9"),
+	Graphite = Color3.fromHex("17191C"),
+	Glass = Color3.fromHex("08170F"),
 	Aluminum = Color3.fromHex("C4C6C3"),
 	DeadNote = Color3.fromHex("77797B"),
 	Signal = Color3.fromHex("88EBA2"),

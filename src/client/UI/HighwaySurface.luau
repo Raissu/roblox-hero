@@ -7,6 +7,7 @@ local Engine = require(script.Parent.Parent.Rhythm.NoteTrackEngine)
 local T = require(script.Parent.DesignTokens)
 local UI = require(script.Parent.Surface)
 
+local Finish = require(script.Parent.HighwayFinish)
 local HighwaySurface = {}
 local frame = UI.frame
 local center, pitch = 320, 108
@@ -44,7 +45,7 @@ local function road(canvas: Frame): Frame
 	for y = 0, line + 36 - 1, 4 do
 		local w = half * (far + (1 - far) * (y + 2) / line)
 		local strip = frame(track, "Deck", center - w, y, 2 * w, 4, T.Coal)
-		strip.BackgroundTransparency = 0.29
+		strip.BackgroundTransparency = 0.40
 	end
 	for i = 0, 5 do
 		local offset = (i - 2.5) * pitch
@@ -63,29 +64,51 @@ local function road(canvas: Frame): Frame
 	return track
 end
 
-type Pad = { body: Frame, cap: Frame, ring: Frame, key: TextLabel, held: boolean, animating: boolean, pressed: number, impact: number }
+type Pad = {
+	body: Frame, cap: Frame, ring: Frame, aura: Frame, flare: Frame, key: TextLabel,
+	held: boolean, sustaining: boolean, animating: boolean, pressed: number, impact: number,
+}
 
 local function receptors(track: Frame): { Pad }
 	local pads: { Pad } = {}
 	for lane, key in { "A", "S", "J", "K", "L" } do
 		local x = center + (lane - 3) * pitch
+		local color = T.Lanes[lane]
 		local body = frame(track, "Key" .. key, x, line, 70, 66, T.Coal)
 		body.AnchorPoint = middle
 		body.BackgroundTransparency = 1
-		local ring = disc(body, "Impact", T.Ivory, 1, 1, 0.5)
-		ring.Visible = false
-		disc(body, "Housing", T.Coal, 1.10, 1.11, 0.54)
-		disc(body, "Rim", T.Lanes[lane], 1, 1, 0.5)
-		disc(body, "Gasket", T.Coal, 0.86, 0.86, 0.5)
-		disc(body, "Bezel", T.Rule, 0.76, 0.76, 0.5)
-		local cap = disc(body, "Pad", T.Steel, 0.68, 0.68, 0.51)
-		local text = UI.text(body, key, 0, 0, 0, 0, 24, T.Ivory, T.Display)
+		local aura = disc(body, "Aura", color, 1.6, 1.6, 0.5)
+		local ring = disc(body, "Impact", T.Chrome, 1, 1, 0.5)
+		local flare = disc(body, "Ignition", color, 0.96, 1.5, 0.1)
+		local flame = Instance.new("UIGradient")
+		flame.Rotation = 90
+		flame.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.32, 0.58),
+			NumberSequenceKeypoint.new(0.72, 0.18), NumberSequenceKeypoint.new(1, 0),
+		})
+		flame.Parent = flare
+		for _, side in { -1, 1 } do
+			local ray = frame(flare, "Spark", 0, 0, 0, 0, color:Lerp(T.Chrome, 0.55))
+			ray.Size = UDim2.fromScale(0.065, 0.58)
+			ray.Position = UDim2.fromScale(0.47 + side * 0.28, if side < 0 then 0.01 else 0.09)
+			ray.Rotation = side * 9
+			flame:Clone().Parent = ray
+		end
+		aura.Visible, ring.Visible, flare.Visible = false, false, false
+		disc(body, "Housing", T.Coal, 1.14, 1.14, 0.55)
+		Finish.shade(disc(body, "Chrome", Color3.new(1, 1, 1), 1.09, 1.09, 0.52), true)
+		disc(body, "Gasket", T.Graphite, 1, 1, 0.5)
+		Finish.shade(disc(body, "Rim", color, 0.95, 0.95, 0.49), false)
+		disc(body, "Socket", T.Coal, 0.77, 0.77, 0.49)
+		local cap = disc(body, "Pad", T.Panel, 0.67, 0.67, 0.48)
+		Finish.shade(cap, false)
+		local text = UI.text(body, key, 0, 0, 0, 0, 21, T.Ivory, T.Display)
 		text.Size = UDim2.fromScale(1, 1)
 		text.TextXAlignment = Enum.TextXAlignment.Center
-		local badge = frame(track, "Binding", x - 17, line + 39, 34, 24, T.Coal)
-		local number = UI.text(badge, tostring(lane), 0, 0, 34, 24, 15, T.Lanes[lane], T.Digits)
-		number.TextXAlignment = Enum.TextXAlignment.Center
-		pads[lane] = { body = body, cap = cap, ring = ring, key = text, held = false, animating = false, pressed = 0, impact = 0 }
+		pads[lane] = {
+			body = body, cap = cap, ring = ring, aura = aura, flare = flare, key = text,
+			held = false, sustaining = false, animating = false, pressed = 0, impact = 0,
+		}
 	end
 	return pads
 end
@@ -93,21 +116,24 @@ end
 local function updatePads(pads: { Pad })
 	local now = os.clock()
 	for lane, pad in pads do
-		if not pad.animating then
-			continue
-		end
+		if not pad.animating and not pad.sustaining then continue end
 		local pulse = math.max(0, (pad.pressed - now) / 0.11)
-		local glow = (pad.impact - now) / 0.16
+		local flash = math.max(0, (pad.impact - now) / 0.18)
+		local glow = if pad.sustaining then math.max(flash, 0.74 + 0.09 * math.sin(now * 19)) else flash
 		local lit = pad.held or pulse > 0 or glow > 0
-		pad.body.Size = UDim2.fromOffset(70 + 8 * pulse, 66 + 7 * pulse)
-		pad.cap.BackgroundColor3 = if lit then T.Lanes[lane] else T.Steel
+		pad.body.Size = UDim2.fromOffset(70 + 7 * pulse, 66 + 6 * pulse)
+		pad.cap.BackgroundColor3 = if lit then T.Lanes[lane]:Lerp(T.Chrome, glow) else T.Panel
 		pad.key.TextColor3 = if lit then T.Coal else T.Ivory
 		if glow > 0 then
-			pad.ring.Size = UDim2.fromScale(1.65 - 0.43 * glow, 1.65 - 0.43 * glow)
+			pad.ring.Size = UDim2.fromScale(1.55 - 0.29 * glow, 1.55 - 0.29 * glow)
 			pad.ring.BackgroundTransparency = 1 - glow
+			pad.aura.BackgroundTransparency = 1 - 0.44 * glow
+			pad.flare.BackgroundTransparency = 1 - glow
+			pad.flare.Size = UDim2.fromScale(0.76 + glow * 0.28, 0.88 + glow)
 		end
-		pad.ring.Visible = glow > 0
+		pad.ring.Visible, pad.aura.Visible, pad.flare.Visible = glow > 0, glow > 0, glow > 0
 		pad.animating = pulse > 0 or glow > 0
+		pad.sustaining = false
 	end
 end
 
@@ -151,10 +177,13 @@ local function makePool(track: Frame, trails: Frame, entries: { Engine.Occurrenc
 			local head = frame(pool, "Note", 0, 0, 0, 0, T.Coal)
 			head.AnchorPoint = middle
 			head.BackgroundTransparency = 1
-			disc(head, "Shell", T.Coal, 1, 1, 0.5)
-			local face = disc(head, "Face", T.Ivory, 0.92, 0.76, 0.47)
-			disc(head, "Inset", T.Coal, 0.68, 0.38, 0.45)
-			local inlay = disc(head, "Inlay", T.Ivory, 0.52, 0.17, 0.42)
+			disc(head, "Shell", T.Coal, 1, 0.93, 0.53)
+			local face = disc(head, "Face", T.Ivory, 0.93, 0.82, 0.46)
+			Finish.shade(face, false)
+			disc(head, "Inset", T.Graphite, 0.64, 0.49, 0.44)
+			local inlay = disc(head, "Inlay", T.Chrome, 0.55, 0.35, 0.43)
+			Finish.shade(inlay, false)
+			disc(face, "Gloss", T.Chrome, 0.48, 0.06, 0.10).BackgroundTransparency = 0.55
 			local slot = {
 				head = head, face = face, inlay = inlay, tail = tail,
 				core = core, halo = halo, owner = 0, status = "",
@@ -178,7 +207,7 @@ local function draw(slot: Slot, entry: Engine.Occurrence, remaining: number, dea
 		slot.owner, slot.status = entry.index, entry.status
 		local color = if dead then T.DeadNote else T.Lanes[note.lane]
 		slot.face.BackgroundColor3 = color
-		slot.inlay.BackgroundColor3 = if dead then T.Rule else T.Ivory
+		slot.inlay.BackgroundColor3 = if dead then T.Rule else color:Lerp(T.Chrome, if entry.linked then 1 else 0.68)
 		slot.tail.BackgroundColor3 = if held then color:Lerp(T.Ivory, 0.25) else color
 		slot.tail.BackgroundTransparency = if dead then 0.38 elseif held then 0 else 0.16
 		slot.halo.BackgroundColor3 = color
@@ -198,7 +227,7 @@ local function draw(slot: Slot, entry: Engine.Occurrence, remaining: number, dea
 		if slot.head.Visible then park(slot.head) end
 	else
 		local size = scale * (1 - deadProgress)
-		slot.head.Size = UDim2.fromOffset(88 * size, 34 * size)
+		slot.head.Size = UDim2.fromOffset(83 * size, 39 * size)
 		slot.head.Position = UDim2.fromOffset(x, y + 14 * deadProgress)
 		slot.head.Visible = true
 	end
@@ -270,6 +299,7 @@ function HighwaySurface.new(canvas: Frame, entries: { Engine.Occurrence }, offse
 			local remaining = entry.note.time - visual
 			if remaining > horizon then break end
 			local status = entry.status
+			if status == "Holding" then pads[entry.note.lane].sustaining = true end
 			local deadProgress = 0
 			if status == "Missed" then
 				local stamp = entry.missedAt
@@ -305,10 +335,10 @@ function HighwaySurface.new(canvas: Frame, entries: { Engine.Occurrence }, offse
 				pads[lane].pressed = os.clock() + 0.11
 			end
 		end,
-		Impact = function(lane: number, perfect: boolean)
+		Impact = function(lane: number, hit: Types.HitJudgement)
 			pads[lane].animating = true
-			pads[lane].impact = os.clock() + 0.16
-			pads[lane].ring.BackgroundColor3 = if perfect then T.Ivory else T.Lanes[lane]
+			pads[lane].impact = if hit == "Miss" then 0 else os.clock() + 0.18
+			pads[lane].ring.BackgroundColor3 = if hit == "Perfect" then T.Chrome else T.Lanes[lane]
 		end,
 		Destroy = function() track:Destroy() end,
 	})
