@@ -31,9 +31,9 @@ function RhythmSessionController.new(
 	local running = false
 	hud.SetVisible(false)
 
-	local function feedback(hit: Types.HitJudgement, delta: number?, lane: number)
+	local function feedback(hit: Types.HitJudgement, lane: number)
 		setMissed(instrument, hit == "Miss")
-		hud.Feedback(hit, delta, lane)
+		hud.Feedback(hit, lane)
 	end
 	local judge = InputJudge.new(entries, getTime, offsets, hud.Retire, feedback, hud.Highlight, report)
 

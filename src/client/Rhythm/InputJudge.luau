@@ -24,7 +24,7 @@ function InputJudge.new(
 	getTime: () -> number?,
 	offsets: Types.OffsetSettings,
 	retire: (number) -> (),
-	feedback: (Types.HitJudgement, number?, number) -> (),
+	feedback: (Types.HitJudgement, number) -> (),
 	highlight: (number, boolean) -> (),
 	report: (number, Types.HitJudgement | "Release", number) -> ()
 )
@@ -62,7 +62,7 @@ function InputJudge.new(
 		report(entry.index, "Release", now)
 		if early then
 			lastHit = 0
-			feedback("Miss", nil, note.lane)
+			feedback("Miss", note.lane)
 		end
 	end
 
@@ -83,7 +83,7 @@ function InputJudge.new(
 				lastHit = 0
 				if started then
 					Engine.finish(entry, "Missed", retire, entry.note.time + window + offsets.audioOffsetMs / 1000)
-					feedback("Miss", nil, entry.note.lane)
+					feedback("Miss", entry.note.lane)
 				else
 					entry.status = "Skipped"
 				end
@@ -108,7 +108,7 @@ function InputJudge.new(
 			Engine.finish(closest, "Hit", retire)
 		end
 		report(closest.index, hit, now)
-		feedback(hit, (now - note.time) * 1000, lane)
+		feedback(hit, lane)
 	end
 
 	local function highest(): number
@@ -174,7 +174,7 @@ function InputJudge.new(
 		elseif not preparingAnchor(lane, now) then
 			lastHit = 0
 			report(0, "Miss", now)
-			feedback("Miss", nil, lane)
+			feedback("Miss", lane)
 		end
 	end
 
