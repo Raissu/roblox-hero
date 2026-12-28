@@ -7,14 +7,23 @@ local Types = require(Shared.Types.RhythmTypes)
 export type Occurrence = {
 	index: number,
 	note: Types.NoteEvent,
+	linked: boolean,
 	status: "Pending" | "Holding" | "Hit" | "Missed",
 }
 local NoteTrackEngine = {}
 
-function NoteTrackEngine.new(chart: Types.ChartData): { Occurrence }
+function NoteTrackEngine.new(chart: Types.ChartData, fretted: boolean, hopoDefined: boolean?): { Occurrence }
 	local entries: { Occurrence } = {}
 	for index, note in chart.notes do
-		entries[index] = { index = index, note = note, status = "Pending" }
+		local previous = chart.notes[index - 1]
+		local before = chart.notes[index - 2]
+		local after = chart.notes[index + 1]
+		-- Charts antigos não distinguem notas normais de ligados forçados.
+		local linked = fretted and previous ~= nil and previous.lane ~= note.lane
+			and previous.time < note.time and (not before or before.time ~= previous.time)
+			and (not after or after.time ~= note.time)
+			and (note.kind == "hopo" or (not hopoDefined and note.time - previous.time <= 0.17))
+		entries[index] = { index = index, note = note, linked = linked, status = "Pending" }
 	end
 	return entries
 end

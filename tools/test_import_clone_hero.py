@@ -2,7 +2,7 @@
 import unittest
 from fractions import Fraction
 
-from import_clone_hero import Timeline, convert, sections, select, playable, reduce_chart
+from import_clone_hero import hopo_ticks, midi_notes, Timeline, convert, sections, select, playable, reduce_chart
 
 
 ASSETS = dict(Guitar="1", Bass="2", Drums="3", Backing="4")
@@ -92,6 +92,32 @@ class ImportTest(unittest.TestCase):
             if easy:
                 self.assertEqual(len(times), len(result))
                 self.assertTrue(all(t % timeline.resolution == 0 for t, _, _ in result))
+
+    def test_hopo_rules(self):
+        data = sections(FIXTURE)
+        notes = [(0, 1, 0), (64, 3, 0), (120, 1, 0), (320, 4, 0), (410, 2, 0),
+                 (450, 2, 0), (470, 1, 0), (470, 4, 0), (510, 2, 0)]
+        rows = [(str(t), f"N {lane - 1} 0") for t, lane, _ in notes]
+        data["HardSingle"] = rows + [("120", "N 5 0"), ("320", "N 5 0"), ("410", "N 6 0")]
+        del data["MediumSingle"]
+        self.assertEqual(hopo_ticks(data, "Guitar", "Medium", notes, 192), {64, 320, 410})
+        self.assertFalse(hopo_ticks(data, "Drums", "Medium", notes, 192))
+        module = convert(data, "fixture", stems=ASSETS)
+        self.assertIn("hopoDefined = true", module)
+        self.assertIn("0.041666666667, 3, 0, 1,", module)
+        self.assertIn("0.1875, 1, 0, 0,", module)
+
+    def test_midi_forced_hopo_and_strum(self):
+        import mido
+        events = []
+        for pitch, delta in [(96, 0), (98, 300), (101, 0), (96, 50), (102, 0)]:
+            events.append(mido.Message("note_on", note=pitch, velocity=90, time=delta))
+            events.append(mido.Message("note_off", note=pitch, time=0))
+        rows = [row for section, row in midi_notes(events, "DoubleBass", 480)
+                if section == "ExpertDoubleBass"]
+        notes = playable(rows)
+        self.assertEqual(len(notes), 3)
+        self.assertEqual(hopo_ticks({"ExpertDoubleBass": rows}, "Bass", "Expert", notes, 480), {300})
 
     def test_output(self):
         module = convert("\ufeff" + FIXTURE, "fixture", stems=ASSETS)

@@ -61,6 +61,8 @@ Repita `--id` se escolheu um ID personalizado. Mantenha o arquivo `.bloxhero-sin
 ### O que o assistente reconhece
 
 - Partituras de cinco pistas com guitarra e bateria. O baixo pode ser derivado da guitarra. O importador preserva Easy, Medium e Expert, usa Hard quando falta Medium e reduz trechos quando faltam dificuldades. Notas abertas usam a pista 1.
+- Na guitarra e no baixo, uma mudança de casa entre notas simples em até 1/3 de batida permite ligado. Em `.chart`, `N 5` inverte a regra e `N 6` habilita o ligado. No MIDI, o importador respeita os marcadores de HOPO e de palhetada no início da nota. Acordes, repetições na mesma pista e bateria exigem novos toques. Módulos antigos usam a aproximação de 170 ms até serem reimportados.
+- Para um pull-off, mantenha a tecla grave pressionada, toque a aguda e solte-a na janela da próxima nota grave ligada. As pistas usam `A S J K L`, `1 2 3 4 5` ou `L1 L2 X R2 R1` (nomenclatura Roblox, X é o botão esquerdo do grupo frontal).
 - Áudio OGG, Opus, WAV, FLAC, MP3 ou M4A. Usa `guitar`, `bass` ou `rhythm`, `drums` ou a soma de `drums_1` a `drums_4`, e `backing` ou `song` com `keys` quando disponível.
 - A saída é MP3 estéreo a 320 kbps, em 44,1 kHz para Single Track e 48 kHz para Multitrack. Os canais começam juntos e recebem silêncio no fim para igualar a duração. Pacotes parciais com algum instrumento separado seguem o fluxo Multitrack e recebem silêncio nos canais ausentes.
 - O assistente ignora `vocals` e `preview`. O campo de compatibilidade Vocals repete o ID de Backing. O jogo reproduz quatro canais e usa o microfone ao vivo.

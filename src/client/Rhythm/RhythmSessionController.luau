@@ -26,7 +26,7 @@ function RhythmSessionController.new(
 )
 	local cleanup = Cleanup.new()
 	local chart = Catalog.ChartFor(song, instrument, difficulty)
-	local entries = Engine.new(chart)
+	local entries = Engine.new(chart, instrument ~= "Drums", song.hopoDefined)
 	local hud = HighwayHUD.new(entries, offsets, instrument, chart.trackId, difficulty, practice)
 	local running = false
 	hud.SetVisible(false)
