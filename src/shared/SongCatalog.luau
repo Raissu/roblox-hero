@@ -72,12 +72,12 @@ if folder then
 		end
 		local ok, song = pcall(loadSong, child)
 		if not ok then
-			warn("[BloxHero] context=catalog invalid=" .. child.Name .. " reason=" .. tostring(song))
+			warn("[WackenHero] context=catalog invalid=" .. child.Name .. " reason=" .. tostring(song))
 		elseif byId[song.id] or duplicates[song.id] then
 			-- Nenhum lado escolhe uma versão arbitrária de um ID ambíguo.
 			duplicates[song.id] = true
 			byId[song.id] = nil
-			warn("[BloxHero] context=catalog duplicate=" .. song.id)
+			warn("[WackenHero] context=catalog duplicate=" .. song.id)
 		else
 			byId[song.id] = song
 		end

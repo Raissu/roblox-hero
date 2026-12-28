@@ -22,7 +22,7 @@ function RateLimiter.new()
 		if bucket.tokens < 1 then
 			bucket.denied += 1
 			if bucket.denied == 1 or bucket.denied % 100 == 0 then
-				warn(string.format("[BloxHero] event=limited user=%d action=%s count=%d", player.UserId, action, bucket.denied))
+				warn(string.format("[WackenHero] event=limited user=%d action=%s count=%d", player.UserId, action, bucket.denied))
 			end
 			return false
 		end

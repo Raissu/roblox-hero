@@ -28,7 +28,7 @@ local function festival(card: Frame)
 		UI.frame(art, "Lamp", 49 + 24 * i, 52, 14, 5, T.Safety)
 	end
 	UI.frame(art, "Banner", 174, 58, 172, 104, T.Coal)
-	UI.text(art, "BH", 203, 59, 152, 95, 76, T.Ivory, T.Display)
+	UI.text(art, "WH", 174, 59, 172, 95, 70, T.Ivory, T.Display).TextXAlignment = Enum.TextXAlignment.Center
 	for i = 0, 51 do
 		UI.frame(art, "Crowd", i * 10, 170 + math.sin(i * 7) * 6, 11, 42, T.Coal)
 	end
@@ -52,13 +52,13 @@ local function garage(card: Frame)
 		end
 	end
 	UI.frame(art, "Head", 290, 27, 150, 42, T.Coal)
-	UI.text(art, "BLOX HERO", 309, 28, 129, 38, 17, T.Ivory, T.Display)
+	UI.text(art, "WACKEN HERO", 293, 28, 144, 38, 15, T.Ivory, T.Display).TextXAlignment = Enum.TextXAlignment.Center
 end
 
 function ModeSelectHUD.new(send: Types.Send, browse: () -> ()): UI.Page
 	local canvas, _, close = UI.new(false)
-	UI.text(canvas, "BLOX", 0, 12, 166, 76, 56, T.Ivory, T.Display)
-	UI.text(canvas, "HERO", 175, 12, 190, 76, 56, T.Rust, T.Display)
+	UI.text(canvas, "WACKEN", 0, 12, 241, 76, 56, T.Ivory, T.Display)
+	UI.text(canvas, "HERO", 244, 12, 190, 76, 56, T.Rust, T.Display)
 	UI.frame(canvas, "Separator", 0, 96, 1080, 1, T.Rule)
 	UI.frame(canvas, "Signal", 0, 95, 52, 3, T.Safety)
 	UI.button(canvas, "SOUNDCHECK", 881, 29, 199, 46, T.Steel, function() send("Soundcheck") end)

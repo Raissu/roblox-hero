@@ -38,7 +38,7 @@ function AudioScheduler.new(players: { AudioPlayer }, track: AudioTypes.TrackCon
 		for _, player in players do
 			if not player.IsReady or player.TimeLength <= 0 then
 				if os.clock() >= deadline then
-					warn("[BloxHero] event=audio_unavailable stem=" .. player.Name .. " asset=" .. player.Asset)
+					warn("[WackenHero] event=audio_unavailable stem=" .. player.Name .. " asset=" .. player.Asset)
 					pending = false
 				end
 				return
@@ -68,7 +68,7 @@ function AudioScheduler.new(players: { AudioPlayer }, track: AudioTypes.TrackCon
 			player.TimePosition = position
 			actions[player] = player:Play(mixerStart)
 		end
-		print(string.format("[BloxHero] event=scheduled track=%s position=%.3f delay=%.3f", clock.song, position, delaySeconds))
+		print(string.format("[WackenHero] event=scheduled track=%s position=%.3f delay=%.3f", clock.song, position, delaySeconds))
 	end
 
 	cleanup:Add(RunService.Heartbeat:Connect(schedule))

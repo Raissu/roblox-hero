@@ -21,7 +21,7 @@ function StemMixer.new(track: AudioTypes.TrackConfig, instrument: AudioTypes.Ins
 	local missed: { [Stem]: boolean } = {}
 	local role: Role = "Musician"
 	local root = Instance.new("Folder")
-	root.Name = "BloxHeroMixer"
+	root.Name = "WackenHeroMixer"
 	root.Parent = SoundService
 	cleanup:Add(root)
 

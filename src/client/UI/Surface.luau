@@ -76,7 +76,7 @@ local nextPage, menuUntil = 0, 0
 function Surface.new(overlay: boolean, persistent: boolean?)
 	local cleanup = Cleanup.new()
 	local gui = Instance.new("ScreenGui")
-	gui.Name = "BloxHero"
+	gui.Name = "WackenHero"
 	gui.DisplayOrder = 5
 	gui.IgnoreGuiInset = true
 	gui.ResetOnSpawn = false

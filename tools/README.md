@@ -1,4 +1,4 @@
-# Músicas do Blox Hero no PowerShell
+# Músicas do Wacken Hero no PowerShell
 
 Para usar os filtros do Song List, inclua `genre = Progressive Rock` e, se a faixa for instrumental, `instrumental = true` na seção `[Song]` do `song.ini` antes de importar. Esses campos são opcionais. O filtro Metal / Rock procura essas palavras no gênero. O BPM exibido é o inicial da faixa.
 
@@ -56,7 +56,7 @@ Use `--prepare-only` para parar antes do upload ou pressione Ctrl+C no pedido de
 python tools/add_song.py --resume --folder "C:\Users\rayss\Music\Slipknot - Sulfur"
 ```
 
-Repita `--id` se escolheu um ID personalizado. Mantenha o arquivo `.bloxhero-single-track` junto dos três WAVs para o assistente reconhecer a separação e reutilizar os canais. O `--resume` valida os MP3 sem rodar o Demucs novamente. Nas novas separações, o marcador registra o perfil e a assinatura SHA-256 da mixagem. Marcadores antigos são aceitos com aviso e não detectam alterações no conteúdo. Para substituir a mixagem e separar de novo, use uma pasta nova com a partitura, o `song.ini` e o novo áudio original.
+Repita `--id` se escolheu um ID personalizado. Mantenha o arquivo `.wackenhero-single-track` junto dos três WAVs para o assistente reconhecer a separação e reutilizar os canais. O `--resume` valida os MP3 sem rodar o Demucs novamente. Nas novas separações, o marcador registra o perfil e a assinatura SHA-256 da mixagem. Marcadores antigos são aceitos com aviso e não detectam alterações no conteúdo. Para substituir a mixagem e separar de novo, use uma pasta nova com a partitura, o `song.ini` e o novo áudio original.
 
 ### O que o assistente reconhece
 
