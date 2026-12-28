@@ -9,11 +9,11 @@ local Cleanup = require(Shared.Util.Cleanup)
 
 type Stem = AudioTypes.Stem
 type Role = AudioTypes.ListenerRole
-local stems: { Stem } = { "Guitar", "Bass", "Drums", "Vocals", "Backing" }
+local stems: { Stem } = { "Guitar", "Bass", "Drums", "Backing" }
 local fade = TweenInfo.new(Config.FadeSeconds, Enum.EasingStyle.Linear)
 local StemMixer = {}
 
-function StemMixer.new(track: AudioTypes.TrackConfig, instrument: Stem)
+function StemMixer.new(track: AudioTypes.TrackConfig, instrument: AudioTypes.Instrument?)
 	local cleanup = Cleanup.new()
 	local players: { AudioPlayer } = {}
 	local faders: { [Stem]: AudioFader } = {}
@@ -21,14 +21,20 @@ function StemMixer.new(track: AudioTypes.TrackConfig, instrument: Stem)
 	local missed: { [Stem]: boolean } = {}
 	local role: Role = "Musician"
 	local root = Instance.new("Folder")
-	root.Name = "BloxHeroMixer"
+	root.Name = "WackenHeroMixer"
 	root.Parent = SoundService
 	cleanup:Add(root)
 
+	local assets: { [Stem]: string } = {
+		Guitar = track.stems.Guitar,
+		Bass = track.stems.Bass,
+		Drums = track.stems.Drums,
+		Backing = track.stems.Backing,
+	}
 	for _, stem in stems do
 		local player = Instance.new("AudioPlayer")
 		player.Name = stem
-		player.Asset = track.stems[stem]
+		player.Asset = assets[stem]
 		player.Volume = 1 / #stems
 		player.Parent = root
 		table.insert(players, player)
@@ -47,9 +53,9 @@ function StemMixer.new(track: AudioTypes.TrackConfig, instrument: Stem)
 	local function update(stem: Stem)
 		local gain = 1
 		if missed[stem] then
-			if role == "Audience" then
+			if role ~= "Musician" then
 				gain = Config.MissGain.Audience
-			elseif role == "Musician" and instrument == stem then
+			elseif instrument == stem then
 				gain = Config.MissGain.Own
 			else
 				gain = Config.MissGain.Others
@@ -70,14 +76,19 @@ function StemMixer.new(track: AudioTypes.TrackConfig, instrument: Stem)
 		Faders = table.freeze(faders),
 	}
 
-	function mixer.SetRole(nextRole: Role)
+	function mixer.SetRole(nextRole: Role, nextInstrument: AudioTypes.Instrument?)
 		role = nextRole
-		for stem in missed do
+		instrument = nextInstrument
+		table.clear(missed)
+		for _, stem in stems do
 			update(stem)
 		end
 	end
 
-	function mixer.SetMiss(stem: Stem, active: boolean)
+	function mixer.SetStemMissed(stem: Stem, active: boolean)
+		if (missed[stem] == true) == active then
+			return
+		end
 		missed[stem] = if active then true else nil
 		update(stem)
 	end

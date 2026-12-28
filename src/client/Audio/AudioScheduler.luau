@@ -5,22 +5,22 @@ local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
 local Workspace = game:GetService("Workspace")
 local Shared = game:GetService("ReplicatedStorage").Shared
-local AudioNet = require(Shared.Network.AudioNet)
+local Lobby = require(Shared.Types.LobbyTypes)
 local AudioTypes = require(Shared.Types.AudioTypes)
 local Cleanup = require(Shared.Util.Cleanup)
 
 local AudioScheduler = {}
 
-function AudioScheduler.new(players: { AudioPlayer }, track: AudioTypes.TrackConfig)
+function AudioScheduler.new(players: { AudioPlayer }, track: AudioTypes.TrackConfig, clock: Lobby.Clock)
 	local cleanup = Cleanup.new()
 	local actions: { [AudioPlayer]: number } = {}
-	local revision = -1
-	local pending: AudioNet.State? = nil
-	local deadline = 0
-	local looping = false
+	local pending = true
+	local deadline = os.clock() + 20
+	local origin: number? = nil
 
 	local function stop()
-		pending = nil
+		origin = nil
+		pending = false
 		for _, player in players do
 			local action = actions[player]
 			if action then
@@ -31,90 +31,61 @@ function AudioScheduler.new(players: { AudioPlayer }, track: AudioTypes.TrackCon
 		table.clear(actions)
 	end
 
-	local function apply(state: AudioNet.State)
-		if state.revision <= revision then
-			return
-		end
-		revision = state.revision
-		stop()
-		if state.isPlaying and state.trackId == track.id and state.duration == track.durationSeconds then
-			pending = state
-			deadline = os.clock() + 20
-		end
-	end
-
 	local function schedule()
-		local state = pending
-		if not state then
+		if not pending then
 			return
 		end
 		for _, player in players do
-			if not player.IsReady or player.TimeLength < state.duration then
+			if not player.IsReady or player.TimeLength <= 0 then
 				if os.clock() >= deadline then
-					warn("[BloxHero] event=audio_unavailable stem=" .. player.Name .. " asset=" .. player.Asset)
-					pending = nil
+					warn("[WackenHero] event=audio_unavailable stem=" .. player.Name .. " asset=" .. player.Asset)
+					pending = false
 				end
 				return
 			end
 		end
 
-		pending = nil
+		pending = false
 		-- O relógio global já inclui o trânsito. O RTT só dimensiona a margem
 		-- de preparação para inícios tardios ou muito próximos.
 		local lead = math.clamp(Players.LocalPlayer:GetNetworkPing() / 2 + 0.1, 0.1, 0.5)
-		local remaining = state.serverStartTime - Workspace:GetServerTimeNow()
+		local remaining = clock.start - Workspace:GetServerTimeNow()
 		local delaySeconds = math.max(remaining, lead)
 		local mixerStart = SoundService:GetMixerTime() + delaySeconds
 		local position = delaySeconds - remaining
-		looping = state.looping
-		if looping then
-			position %= state.duration
-		elseif position >= state.duration then
+		if position >= clock.duration then
 			return
 		end
 
-		local region = NumberRange.new(0, state.duration)
+		origin = mixerStart - position
 		for _, player in players do
-			player.PlaybackRegion = region
-			player.LoopRegion = region
-			player.Looping = looping
+			-- Pequenas diferenças na cauda dos encodes não alteram a origem.
+			if position >= player.TimeLength then
+				continue
+			end
+			player.PlaybackRegion = NumberRange.new(0, math.min(player.TimeLength, track.durationSeconds))
+			player.Looping = track.looping
 			player.TimePosition = position
 			actions[player] = player:Play(mixerStart)
 		end
-		print(string.format("[BloxHero] event=scheduled track=%s position=%.3f delay=%.3f", track.id, position, delaySeconds))
+		print(string.format("[WackenHero] event=scheduled track=%s position=%.3f delay=%.3f", clock.song, position, delaySeconds))
 	end
 
-	local function reportDrift()
-		local positions: { number } = {}
-		for _, player in players do
-			if not player.IsPlaying then
-				warn("[BloxHero] event=drift_unavailable stem=" .. player.Name)
-				return
-			end
-			table.insert(positions, player.TimePosition)
-		end
-		local maximum = 0
-		for index, position in positions do
-			for other = index + 1, #positions do
-				local delta = math.abs(position - positions[other])
-				if looping then
-					delta %= track.durationSeconds
-					delta = math.min(delta, track.durationSeconds - delta)
-				end
-				maximum = math.max(maximum, delta)
-			end
-		end
-		print(string.format("[BloxHero] event=drift stems=%d maxMs=%.3f", #positions, maximum * 1000))
-	end
-
-	local net = AudioNet.connect()
-	cleanup:Add(net.StartTrack.OnClientEvent:Connect(apply))
-	cleanup:Add(net.StopTrack.OnClientEvent:Connect(apply))
 	cleanup:Add(RunService.Heartbeat:Connect(schedule))
-	net.RequestSyncState:FireServer()
 
 	return table.freeze({
-		ReportDrift = reportDrift,
+		-- Tempo contínuo, incluindo a contagem inicial.
+		GetTime = function(): number?
+			local start = origin
+			if not start then
+				return nil
+			end
+			local elapsed = SoundService:GetMixerTime() - start
+			if elapsed >= clock.duration then
+				return nil
+			end
+			return elapsed
+		end,
 		Destroy = function()
 			cleanup:Destroy()
 			stop()
