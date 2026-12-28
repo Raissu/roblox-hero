@@ -10,6 +10,9 @@ No Studio, trabalhe em `Workspace.EventArena`. A cópia usada em mapas sem cená
 | `TentsAndFood` | Tendas, praça de alimentação (`FoodCourt`), lojas (`Merch`) e sanitários (`Restrooms`) |
 | `Perimeter` | Piso contínuo (`Pit`), fechamento (`FestivalBoundary`) e vegetação (`Woodland`) |
 | `StageVisuals` | Palco, cobertura, letreiros e caixas decorativas |
+| `Horizon` | Cidade de Eisenhafen e três camadas de relevo distante, sem colisão, consultas físicas ou sombras |
+
+O Studio mantém a luz do festival em `Lighting` e as nuvens em `Workspace.Terrain`. Para ajustar o clima das 15h39, atualize também a função `daylight` em `ArenaService.luau`, usada quando o servidor carrega a arena do arquivo. O zoom normal tem limite de 18 studs. As câmeras do Show e da mesa usam enquadramentos próprios.
 
 Preserve o pivô `Origin` e os caminhos de `StageSlots` (incluindo os prompts e `AudienceSpawn`), `StageGear`, `PA`, `Screens`, `MovingHeads`, `ShowFX` e `Lights`. Ao trocar piso, escadas ou cabine, confira as colisões e o acesso às vagas em modo Play.
 

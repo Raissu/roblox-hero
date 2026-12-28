@@ -21,9 +21,53 @@ local function resolve(name: string, cleanup: Cleanup.Cleanup): Model
 	return model
 end
 
+-- Builds do Rojo não trazem Lighting nem as nuvens do Terrain do Studio.
+local function daylight(cleanup: Cleanup.Cleanup): () -> ()
+	local light = game:GetService("Lighting")
+	local time, latitude = light.ClockTime, light.GeographicLatitude
+	local inside, outside = light.Ambient, light.OutdoorAmbient
+	local brightness, exposure, softness = light.Brightness, light.ExposureCompensation, light.ShadowSoftness
+	light.ClockTime = 15.65
+	light.GeographicLatitude = 32
+	light.Ambient = Color3.fromRGB(67, 62, 70)
+	light.OutdoorAmbient = Color3.fromRGB(112, 112, 125)
+	light.Brightness, light.ExposureCompensation, light.ShadowSoftness = 2.4, -0.06, 0.32
+
+	if not light:FindFirstChildOfClass("Sky") then
+		local sky = Instance.new("Sky")
+		sky.SkyboxBk = "rbxassetid://6444884337"
+		sky.SkyboxFt, sky.SkyboxLf, sky.SkyboxRt = sky.SkyboxBk, sky.SkyboxBk, sky.SkyboxBk
+		sky.SkyboxUp = "rbxassetid://6412503613"
+		sky.SkyboxDn = "rbxassetid://6444884785"
+		sky.SunAngularSize = 11
+		sky.Parent = light
+		cleanup:Add(sky)
+	end
+	if not light:FindFirstChildOfClass("Atmosphere") then
+		local air = Instance.new("Atmosphere")
+		air.Color = Color3.fromRGB(214, 226, 241)
+		air.Decay = Color3.fromRGB(240, 194, 152)
+		air.Density, air.Offset, air.Haze, air.Glare = 0.327, 0.09, 1.72, 0.21
+		air.Parent = light
+		cleanup:Add(air)
+	end
+	if not workspace.Terrain:FindFirstChildOfClass("Clouds") then
+		local clouds = Instance.new("Clouds")
+		clouds.Cover, clouds.Density = 0.63, 0.55
+		clouds.Color = Color3.fromRGB(255, 243, 227)
+		clouds.Parent = workspace.Terrain
+		cleanup:Add(clouds)
+	end
+	return function()
+		light.ClockTime, light.GeographicLatitude = time, latitude
+		light.Ambient, light.OutdoorAmbient = inside, outside
+		light.Brightness, light.ExposureCompensation, light.ShadowSoftness = brightness, exposure, softness
+	end
+end
+
 function ArenaService.new(memberships: { [Player]: Stage.Room }, seat: (Player, Types.Role, ProximityPrompt) -> ())
 	local cleanup = Cleanup.new()
-	local fallback = not workspace:FindFirstChild("EventArena")
+	local restoreLight = if not workspace:FindFirstChild("EventArena") then daylight(cleanup) else nil
 	local event = resolve("EventArena", cleanup)
 	local studio = resolve("GarageArena", cleanup)
 	local screens = event:FindFirstChild("Screens")
@@ -48,12 +92,6 @@ function ArenaService.new(memberships: { [Player]: Stage.Room }, seat: (Player, 
 				end
 			end
 		end
-	end
-	local lighting = game:GetService("Lighting")
-	local originalTime, originalAmbient = lighting.ClockTime, lighting.Ambient
-	if fallback then
-		lighting.ClockTime = 18.5
-		lighting.Ambient = Color3.fromRGB(56, 53, 60)
 	end
 	-- Uma sala nova nunca herda a intensidade de um efeito em andamento.
 	local template = studio:Clone()
@@ -252,10 +290,7 @@ function ArenaService.new(memberships: { [Player]: Stage.Room }, seat: (Player, 
 			return rooms[room]
 		end,
 		Destroy = function()
-			if fallback then
-				lighting.ClockTime = originalTime
-				lighting.Ambient = originalAmbient
-			end
+			if restoreLight then restoreLight() end
 			for _, connection in characters do
 				connection:Disconnect()
 			end
