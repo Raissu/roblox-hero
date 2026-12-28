@@ -91,7 +91,6 @@ local function perform(clock: Types.Clock, role: Types.Role, practice: boolean, 
 		lights.Update(board.show)
 		mixer.SetGains(board.show.gains)
 		router.SetFX(board.show.reverb, board.show.punch)
-		effects.React(board, false)
 		local errors: { [AudioTypes.Stem]: boolean } = {}
 		for id, score in board.scores do
 			local session = rhythm
@@ -116,6 +115,7 @@ local function perform(clock: Types.Clock, role: Types.Role, practice: boolean, 
 			if rhythm then
 				rhythm.Destroy()
 			end
+			effects.Reset()
 			lights.Destroy()
 			scheduler.Destroy()
 			router.Destroy()
@@ -153,10 +153,6 @@ local function show(view: Types.View)
 		playing.Change(view.role, view.difficulty)
 	elseif clock and view.arena and not performance then
 		performance = perform(clock, view.role, view.mode == "Soundcheck", view.arena, view.difficulty)
-	elseif view.phase == "Results" and view.board then
-		effects.React(view.board, true)
-	elseif not clock then
-		effects.Reset()
 	end
 
 	if camera then camera.Update(view.seats) end
