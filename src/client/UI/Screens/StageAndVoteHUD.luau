@@ -17,17 +17,16 @@ function StageAndVoteHUD.new(send: Types.Send, view: Types.View, catalog: () -> 
 	local engineer = if view.role == "Engineer" and view.desk
 		then Engineer.new(canvas, view.show, view.desk, view.mode == "Garage", meters, trigger) else nil
 	UI.button(canvas, "SAIR", 924, 12, 148, 40, T.Rust, function() send("Leave") end)
-	if view.mode == "Garage" and not musician then
-		UI.button(canvas, "CATÁLOGO", 553, 12, 166, 40, T.Steel, catalog)
+	local voting = view.mode == "Event" and view.phase == "Voting"
+	if voting or (view.mode == "Garage" and not musician) then
+		UI.button(canvas, if voting then "VOTAR" else "CATÁLOGO", 535, 12, 190, 40, T.Steel, catalog)
 	end
 	if view.role ~= "Audience" and view.mode ~= "Soundcheck" then
 		UI.button(canvas, "LIBERAR VAGA", 742, 12, 174, 40, T.Steel, function() send("Release") end)
 	end
-	local voting = view.phase == "Voting"
 	local results = view.phase == "Results"
 	local scoreLabel: TextLabel? = nil
 	local subtitle: TextLabel? = nil
-	local ballots: { [string]: TextButton } = {}
 	if not musician then
 		local header = UI.frame(canvas, "Header", 8, 12, 505, 62, T.Coal)
 		UI.finish(header)
@@ -63,29 +62,6 @@ function StageAndVoteHUD.new(send: Types.Send, view: Types.View, catalog: () -> 
 		end
 		if #Catalog.Songs == 0 then
 			UI.text(header, "SEM FAIXAS", 395, 18, 106, 24, 14, T.Safety)
-		elseif voting then
-			local cell = math.max(290, math.floor(873 / #Catalog.Songs))
-			local bar = UI.frame(canvas, "Setlist", 44, 548, 992, 58, T.Coal)
-			UI.finish(bar)
-			UI.text(bar, "VOTAR", 14, 8, 100, 42, 18, T.Safety, T.Display)
-			local list = Instance.new("ScrollingFrame")
-			list.Name = "Songs"
-			list.BackgroundTransparency = 1
-			list.BorderSizePixel = 0
-			list.Position = UDim2.fromOffset(116, 0)
-			list.Size = UDim2.fromOffset(873, 58)
-			list.CanvasSize = UDim2.fromOffset(cell * #Catalog.Songs, 0)
-			list.ScrollingDirection = Enum.ScrollingDirection.X
-			list.ScrollBarThickness = 5
-			list.ScrollBarImageColor3 = T.Safety
-			list.Parent = bar
-			for i, song in Catalog.Songs do
-				local button = UI.button(list, "", (i - 1) * cell + 1, 6, cell - 7, 46, T.Steel, function()
-						send("Vote", song.id)
-					end)
-				button.Name = song.id
-				ballots[song.id] = button
-			end
 		elseif (playing and not engineer) or results then
 			local panel = UI.frame(canvas, "Board", 8, 535, 505, 70, T.Coal)
 			UI.finish(panel)
@@ -105,13 +81,8 @@ function StageAndVoteHUD.new(send: Types.Send, view: Types.View, catalog: () -> 
 	local function refresh(data: Types.View)
 		if subtitle then
 			local caption = if data.code then "CÓDIGO  " .. data.code else tostring(data.count) .. " NO LOCAL"
-			subtitle.Text = caption .. "    /    " .. Types.Labels[data.role]
-		end
-		for id, button in ballots do
-			local song = Catalog.ById[id]
-			button.Text = tostring(data.votes[id] or 0) .. "  /  " .. song.title .. "   /   " .. song.artist
-			button.BackgroundColor3 = if data.vote == id then T.Safety else T.Steel
-			button.TextColor3 = if data.vote == id then T.Coal else T.Ivory
+			subtitle.Text = if voting then string.format("VOTAÇÃO   /   %d NA BANDA PARA INICIAR", data.majority)
+				else caption .. "    /    " .. Types.Labels[data.role]
 		end
 		if engineer and data.show then engineer.Update(data.show) end
 		if data.board then update(data.board) end

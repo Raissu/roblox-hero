@@ -86,7 +86,18 @@ end
 for _, song in byId do
 	table.insert(songs, song)
 end
-table.sort(songs, function(a: Song, b: Song) return a.id < b.id end)
+local function key(value: string): string
+	local normalized = value:lower():gsub("%s+", " "):match("^%s*(.-)%s*$")
+	return normalized or ""
+end
+
+table.sort(songs, function(a: Song, b: Song)
+	local artistA, artistB = key(a.artist), key(b.artist)
+	if artistA ~= artistB then return artistA < artistB end
+	local titleA, titleB = key(a.title), key(b.title)
+	if titleA ~= titleB then return titleA < titleB end
+	return a.id < b.id
+end)
 
 local function chartFor(song: Song, instrument: Audio.Instrument, difficulty: Rhythm.Difficulty): Rhythm.ChartData
 	local levels = if instrument == "Guitar" then song.charts.Guitar
@@ -114,4 +125,4 @@ local function tempoAt(song: Song, time: number): Rhythm.Tempo
 	return map[low]
 end
 
-return table.freeze({ Songs = table.freeze(songs), ById = table.freeze(byId), ChartFor = chartFor, TempoAt = tempoAt })
+return table.freeze({ Key = key, Songs = table.freeze(songs), ById = table.freeze(byId), ChartFor = chartFor, TempoAt = tempoAt })

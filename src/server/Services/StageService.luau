@@ -19,7 +19,7 @@ local StageService = {}
 
 function StageService.hasBand(room: Room): boolean
 	for _, role in room.members do
-		if Types.Instrument(role) or role == "Vocals" then
+		if Types.InBand(role) then
 			return true
 		end
 	end
@@ -74,12 +74,54 @@ function StageService.play(room: Room, song: string)
 	room.board = scoring.Snapshot(false)
 end
 
-function StageService.tally(room: Room): { [string]: number }
-	local counts: { [string]: number } = {}
-	for _, vote in room.votes do
-		counts[vote] = (counts[vote] or 0) + 1
+type Counts = { [string]: number }
+
+function StageService.tally(room: Room): (Counts, Counts, number)
+	local band: Counts, support: Counts = {}, {}
+	local members = 0
+	for player, role in room.members do
+		local eligible = Types.InBand(role)
+		if eligible then members += 1 end
+		local song = room.votes[player]
+		if song then
+			local counts = if eligible then band else support
+			counts[song] = (counts[song] or 0) + 1
+		end
 	end
-	return counts
+	return band, support, members // 2 + 1
+end
+
+-- Só a banda antecipa o início. O público desempata quando o tempo acaba.
+local function resolve(room: Room, expired: boolean)
+	local band, support, majority = StageService.tally(room)
+	for id, count in band do
+		if count >= majority then
+			StageService.play(room, id)
+			return
+		end
+	end
+	if not expired then return end
+	local tied: { string } = {}
+	local best, extra = -1, -1
+	for _, song in Catalog.Songs do
+		local votes, cheers = band[song.id] or 0, support[song.id] or 0
+		if votes > best or (votes == best and cheers > extra) then
+			best, extra = votes, cheers
+			table.clear(tied)
+		end
+		if votes == best and cheers == extra then table.insert(tied, song.id) end
+	end
+	StageService.play(room, tied[math.random(#tied)])
+end
+
+function StageService.vote(room: Room, player: Player, song: string, now: number): boolean
+	if room.mode ~= "Event" or room.phase ~= "Voting" or now >= room.endsAt
+		or not room.members[player] or not Catalog.ById[song] or room.votes[player] == song then
+		return false
+	end
+	room.votes[player] = song
+	resolve(room, false)
+	return true
 end
 
 function StageService.step(room: Room, now: number): boolean
@@ -104,14 +146,7 @@ function StageService.step(room: Room, now: number): boolean
 		room.phase = "Results"
 		room.endsAt = now + 8
 	elseif room.phase == "Voting" then
-		local counts = StageService.tally(room)
-		local winner = Catalog.Songs[1].id
-		for _, song in Catalog.Songs do
-			if (counts[song.id] or 0) > (counts[winner] or 0) then
-				winner = song.id
-			end
-		end
-		StageService.play(room, winner)
+		resolve(room, true)
 	elseif room.mode == "Event" then
 		StageService.reset(room)
 		room.phase = "Voting"
@@ -124,6 +159,13 @@ function StageService.step(room: Room, now: number): boolean
 		return false
 	end
 	return true
+end
+
+function StageService.formationChanged(room: Room)
+	local now = workspace:GetServerTimeNow()
+	if not StageService.step(room, now) and room.phase == "Voting" then
+		resolve(room, false)
+	end
 end
 
 function StageService.seat(room: Room, player: Player, role: Types.Role, level: Types.Difficulty?): boolean
@@ -150,9 +192,10 @@ function StageService.seat(room: Room, player: Player, role: Types.Role, level: 
 			room.scoring.Join(player, role, level)
 		end
 	end
+	if room.members[player] ~= role then room.votes[player] = nil end
 	room.levels[player] = level
 	room.members[player] = role
-	StageService.step(room, workspace:GetServerTimeNow())
+	StageService.formationChanged(room)
 	return true
 end
 

@@ -74,7 +74,9 @@ function GarageService.new()
 		if room.host == player then
 			room.host = next(room.members)
 		end
-		if not Stage.hasBand(room) then
+		if room.mode == "Event" then
+			Stage.formationChanged(room)
+		elseif not Stage.hasBand(room) then
 			Stage.reset(room)
 		end
 		if not next(room.members) then
