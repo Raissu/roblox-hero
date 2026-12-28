@@ -201,7 +201,7 @@ end
 
 local gui = notifications:FindFirstAncestorOfClass("ScreenGui")
 if gui then
-	gui.Name = "BloxHeroNotices"
+	gui.Name = "WackenHeroNotices"
 	gui.DisplayOrder = 10
 end
 local banner = UI.text(notifications, "", 200, 562, 680, 54, 18, T.Ivory)
@@ -268,4 +268,4 @@ script.Destroying:Once(function()
 	end
 end)
 net.Action:FireServer("Sync")
-print("[BloxHero] context=client event=initialized")
+print("[WackenHero] context=client event=initialized")

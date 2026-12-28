@@ -1,4 +1,17 @@
-# Blox Hero no Windows
+# Wacken Hero no Windows
+
+## Edição da EventArena
+
+No Studio, trabalhe em `Workspace.EventArena`. A cópia usada em mapas sem cenário fica em `src/server/Arenas.rbxm`, junto da Garagem. Ao atualizar esse arquivo, exporte a pasta `Arenas` com os dois modelos.
+
+| Pasta | Conteúdo |
+| --- | --- |
+| `VisualDecor` | Cabine FOH, torres e bandeiras |
+| `TentsAndFood` | Tendas de apoio |
+| `Perimeter` | Terreno e barreiras |
+| `StageVisuals` | Palco, cobertura, letreiros e caixas decorativas |
+
+Preserve o pivô `Origin` e os caminhos de `StageSlots` (incluindo os prompts e `AudienceSpawn`), `StageGear`, `PA`, `Screens`, `MovingHeads`, `ShowFX` e `Lights`. Ao trocar piso, escadas ou cabine, confira as colisões e o acesso às vagas em modo Play.
 
 O projeto usa uma experiência da conta pessoal do proprietário e um repositório privado no GitHub. Cada pessoa usa suas próprias contas. **Não é preciso criar um grupo pago no Roblox.** O Codex é opcional para desenvolver e testar. O acesso e os limites dependem da conta usada.
 
@@ -79,7 +92,7 @@ Com o Studio fechado, instale o plugin e valide o clone. O build local serve par
 ```powershell
 rojo --version
 rojo plugin install
-rojo build -o "$env:TEMP\roblox-hero.rbxlx"
+rojo build -o "$env:TEMP\wacken-hero.rbxlx"
 python -m unittest discover -s tools -v
 ```
 
@@ -113,7 +126,7 @@ codex
 
 ### Rojo e edição em dupla
 
-**Combinem quem conecta o Rojo ao lugar compartilhado.** Duas cópias locais em branches diferentes podem sobrescrever os mesmos scripts no Team Create. Para testar em paralelo, abra o arquivo local gerado em `%TEMP%\roblox-hero.rbxlx` e conecte seu Rojo a essa janela. Valide permissões de áudio na experiência publicada.
+**Combinem quem conecta o Rojo ao lugar compartilhado.** Duas cópias locais em branches diferentes podem sobrescrever os mesmos scripts no Team Create. Para testar em paralelo, abra o arquivo local gerado em `%TEMP%\wacken-hero.rbxlx` e conecte seu Rojo a essa janela. Valide permissões de áudio na experiência publicada.
 
 Em outra janela do PowerShell, deixe o servidor rodando.
 
@@ -181,7 +194,7 @@ Informe a pasta descompactada com `notes.chart` ou `notes.mid`, o `song.ini` e o
 | Single Track com apenas `song.ogg`, `song.opus` ou `song.mp3` | Demucs usa `htdemucs_6s` com `--shifts 2`. Gera três MP3 e usa `rbxassetid://101973932132693` como Backing e Vocals silenciosos. | Guitar, Bass, Drums |
 | Multitrack com instrumentos separados | Pula o Demucs e gera quatro MP3. Vocals reutiliza o ID de Backing. | Guitar, Bass, Drums, Backing |
 
-A primeira separação pode baixar o modelo. Preserve os WAVs e o arquivo `.bloxhero-single-track`. Para retomar depois do upload, use `python tools/add_song.py --resume` e informe a mesma pasta.
+A primeira separação pode baixar o modelo. Preserve os WAVs e o arquivo `.wackenhero-single-track`. Para retomar depois do upload, use `python tools/add_song.py --resume` e informe a mesma pasta.
 
 ### Autorize cada áudio enviado pela sua conta
 

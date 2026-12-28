@@ -302,4 +302,4 @@ script.Destroying:Once(function()
 	table.clear(preferences)
 end)
 root.Parent = ReplicatedStorage
-print("[BloxHero] context=server event=initialized")
+print("[WackenHero] context=server event=initialized")

@@ -1,11 +1,11 @@
-# Blox Hero
+# Wacken Hero
 
 ## Escopo e qualidade
 
 - Comece todo arquivo Luau próprio com `--!strict`. Tipar contratos públicos e validar dados externos em tempo de execução.
 - Crie módulos e pastas apenas quando a fase atual precisar deles. Evite placeholders e dependências especulativas.
 - Todo componente que assume recursos deve oferecer `Destroy` ou `Cleanup` idempotente. Desconecte eventos antes de destruir instâncias. Tipos, constantes e funções puras dispensam ciclo de vida.
-- Use logs com prefixo `[BloxHero]`, contexto e evento. Evite logs por nota ou frame.
+- Use logs com prefixo `[WackenHero]`, contexto e evento. Evite logs por nota ou frame.
 
 ## Fronteiras
 

@@ -1,4 +1,4 @@
-"""Assistente local para preparar stems e cadastrar músicas no Blox Hero."""
+"""Assistente local para preparar stems e cadastrar músicas no Wacken Hero."""
 import argparse
 import hashlib
 import json
@@ -24,7 +24,14 @@ FORMATS = {".ogg": "ogg", ".opus": "ogg", ".mp3": "mp3", ".wav": "wav",
 RATE = 48000
 MODEL = "htdemucs_6s"
 SILENT_ID = "101973932132693"
-SINGLE_MARKER = ".bloxhero-single-track"
+SINGLE_MARKER = ".wackenhero-single-track"
+
+
+def single_marker(folder):
+    """Preserva o cache de pacotes preparados antes da mudança de nome."""
+    current = folder / SINGLE_MARKER
+    legacy = folder / ".bloxhero-single-track"
+    return legacy if not current.exists() and legacy.is_file() else current
 
 
 def slugify(title):
@@ -200,7 +207,7 @@ def prepare(folder, slug, resume=False, *, fast=False, cleanup=True, min_ms=0):
     output = folder / "roblox_upload"
     if output.resolve().parent != folder.resolve() or output.is_symlink():
         raise ValueError("A saída precisa ficar dentro da pasta da música.")
-    marker = folder / SINGLE_MARKER
+    marker = single_marker(folder)
     paths = {k: output / f"{slug}_{k.lower()}.mp3" for k in STEMS}
     if resume and not marker.is_file():
         return verify(exe, paths.values())
@@ -213,7 +220,7 @@ def prepare(folder, slug, resume=False, *, fast=False, cleanup=True, min_ms=0):
     if reuse:
         expected = {k: [folder / f"{k.lower()}.wav"] for k in TRACKS}
         if not mix or any(parts[k] != expected[k] for k in TRACKS):
-            raise ValueError("Pacote Single Track alterado. Confira os WAVs e " + SINGLE_MARKER)
+            raise ValueError("Pacote Single Track alterado. Confira os WAVs e " + marker.name)
         validate_cache(marker, mix, fast, cleanup, resume)
     if resume:
         paths.pop("Backing")
@@ -321,7 +328,7 @@ def add(folder, slug, resume, prepare_only, *, fast=False, cleanup=True):
     if prepare_only:
         print("Para continuar, execute python tools/add_song.py --resume")
         return
-    single = (folder / SINGLE_MARKER).is_file()
+    single = single_marker(folder).is_file()
     channels = TRACKS if single else STEMS
     print(f"\nETAPA B  /  Envie os {len(channels)} MP3 ao Creator Hub e autorize a experiência.")
     if single:

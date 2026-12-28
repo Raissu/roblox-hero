@@ -33,7 +33,7 @@ function ArenaService.new(memberships: { [Player]: Stage.Room }, seat: (Player, 
 		end
 		local status = if room.phase == "Playing" then "AO VIVO" elseif room.phase == "Voting" then "VOTAÇÃO"
 			elseif room.phase == "Results" then "RESULTADO" elseif room.phase == "WaitingForBand" then "AGUARDANDO MÚSICOS" else "OPEN AIR"
-		local title = if room.phase == "WaitingForBand" or room.phase == "Ready" or room.phase == "Voting" then "BLOX HERO" else Catalog.ById[room.song].title
+		local title = if room.phase == "WaitingForBand" or room.phase == "Ready" or room.phase == "Voting" then "WACKEN HERO" else Catalog.ById[room.song].title
 		local points = tostring(if room.board then room.board.total else 0) .. " PTS"
 		for _, screen in screens:GetChildren() do
 			local gui = screen:FindFirstChildOfClass("SurfaceGui")

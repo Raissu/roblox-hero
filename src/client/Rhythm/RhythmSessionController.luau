@@ -39,7 +39,7 @@ function RhythmSessionController.new(
 
 	-- A e S também são comandos de movimento. Zere o deslocamento após os
 	-- controles padrão sem consumir as entradas de teclado do instrumento.
-	local movementBinding = "BloxHeroStageMovement"
+	local movementBinding = "WackenHeroStageMovement"
 	RunService:BindToRenderStep(movementBinding, Enum.RenderPriority.Input.Value + 1, function()
 		local character = Players.LocalPlayer.Character
 		if running and character then
@@ -66,7 +66,7 @@ function RhythmSessionController.new(
 			hud.SetVisible(true)
 			running = true
 		end
-		debug.profilebegin("BloxHero.Highway")
+		debug.profilebegin("WackenHero.Highway")
 		judge.Advance(now)
 		hud.Render(now)
 		debug.profileend()

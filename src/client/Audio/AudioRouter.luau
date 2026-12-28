@@ -12,7 +12,7 @@ local AudioRouter = {}
 function AudioRouter.new(faders: { [AudioTypes.Stem]: AudioFader }, arenaName: string, role: AudioTypes.ListenerRole)
 	local cleanup = Cleanup.new()
 	local output = Instance.new("AudioDeviceOutput")
-	output.Name = "BloxHeroOutput"
+	output.Name = "WackenHeroOutput"
 	output.Parent = SoundService
 	cleanup:Add(output)
 
@@ -88,7 +88,7 @@ function AudioRouter.new(faders: { [AudioTypes.Stem]: AudioFader }, arenaName: s
 			wire(limiter, output)
 		else
 			local listener = Instance.new("AudioListener")
-			listener.AudioInteractionGroup = "BloxHeroStage"
+			listener.AudioInteractionGroup = "WackenHeroStage"
 			local function attach()
 				listener.Parent = Workspace.CurrentCamera
 			end
