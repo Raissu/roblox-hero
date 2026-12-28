@@ -341,7 +341,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--folder", help="Pasta que contém notes.chart ou notes.mid")
     parser.add_argument("--id", help="ID alternativo, por exemplo artista-musica")
-    parser.add_argument("--fast", action="store_true", help="Demucs com 2 shifts e overlap de 25%")
+    parser.add_argument("--fast", action="store_true", help="Demucs com 2 shifts e overlap de 25%%")
     parser.add_argument("--no-cleanup", action="store_true", help="Desativar a redução de vazamento")
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--remove", metavar="ID", help="Retirar uma música do catálogo")
