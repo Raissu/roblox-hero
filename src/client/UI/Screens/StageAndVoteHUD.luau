@@ -7,13 +7,70 @@ local Catalog = require(Shared.SongCatalog)
 local T = require(script.Parent.Parent.DesignTokens)
 local UI = require(script.Parent.Parent.Surface)
 
+local Cleanup = require(Shared.Util.Cleanup)
 local Engineer = require(script.Parent.EngineerHUD)
 local StageAndVoteHUD = {}
+
+local function boothVote(canvas: Frame, cleanup: Cleanup.Cleanup, send: Types.Send)
+	local poll: Types.Booth? = nil
+	local function submit(action: string)
+		local current = poll
+		if current then send(action, current.id) end
+	end
+	local root = UI.frame(canvas, "BoothControl", 798, 106, 274, 112, T.Coal)
+	root.BackgroundTransparency = 1
+	local motion = UI.layer({ root })
+	local open = UI.button(root, "VOTAR SAÍDA DO TÉCNICO", 26, 0, 248, 32, T.Steel, function()
+		submit("OpenBoothVote")
+	end)
+	open.TextSize = 13
+	local panel = UI.frame(root, "BoothVote", 0, 0, 274, 112, T.Coal)
+	UI.finish(panel)
+	UI.text(panel, "Remover da cabine?", 12, 3, 250, 20, 14, T.Ivory, T.Display)
+	local engineer = UI.text(panel, "", 12, 23, 250, 20, 14, T.Ivory, T.Digits)
+	local count = UI.text(panel, "", 12, 43, 250, 21, 14, T.Safety, T.Digits)
+	local yes = UI.button(panel, "SIM", 12, 68, 121, 35, T.Safety, function() submit("BoothYes") end)
+	local no = UI.button(panel, "NÃO", 141, 68, 121, 35, T.Steel, function() submit("BoothNo") end)
+	local last = -1
+	local function tickTimer()
+		local current = poll
+		if not current or current.endsAt == 0 then return end
+		local left = math.max(0, math.ceil(current.endsAt - workspace:GetServerTimeNow()))
+		if left == last then return end
+		last = left
+		count.Text = string.format("%d/%d SIM   /   %02d s", current.yes, current.needed, left)
+		if left == 0 then motion.Hide() end
+	end
+	cleanup:Add(RunService.Heartbeat:Connect(tickTimer))
+	return function(view: Types.View)
+		local current = view.booth
+		poll = current
+		if not current then
+			motion.Hide()
+			return
+		end
+		open.Visible = current.endsAt == 0
+		panel.Visible = not open.Visible
+		motion.Show()
+		if open.Visible then return end
+		engineer.Text = "@" .. view.seats.Engineer
+		yes.Interactable, no.Interactable = current.vote == nil, current.vote == nil
+		yes.Text = if current.vote == true then "VOTEI SIM" else "SIM"
+		no.Text = if current.vote == false then "VOTEI NÃO" else "NÃO"
+		yes.BackgroundColor3 = if current.vote == false then T.Steel else T.Safety
+		yes.TextColor3 = if current.vote == false then T.Muted else T.Coal
+		no.BackgroundColor3 = if current.vote == false then T.Ivory else T.Steel
+		no.TextColor3 = if current.vote == false then T.Coal else T.Ivory
+		last = -1
+		tickTimer()
+	end, motion.Destroy
+end
 
 function StageAndVoteHUD.new(send: Types.Send, view: Types.View, catalog: () -> (), meters: { [string]: AudioAnalyzer }, trigger: (string, number?) -> ()): UI.Page
 	local playing = view.phase == "Playing"
 	local musician = playing and Types.Instrument(view.role) ~= nil
 	local canvas, cleanup, close = UI.new(true)
+	local updateBooth, destroyBooth = boothVote(canvas, cleanup, send)
 	local engineer = if view.role == "Engineer" and view.desk
 		then Engineer.new(canvas, view.show, view.desk, view.mode == "Garage", meters, trigger) else nil
 	UI.button(canvas, "SAIR", 924, 12, 148, 40, T.Rust, function() send("Leave") end)
@@ -79,6 +136,7 @@ function StageAndVoteHUD.new(send: Types.Send, view: Types.View, catalog: () -> 
 		end
 	end
 	local function refresh(data: Types.View)
+		updateBooth(data)
 		if subtitle then
 			local caption = if data.code then "CÓDIGO  " .. data.code else tostring(data.count) .. " NO LOCAL"
 			subtitle.Text = if voting then string.format("VOTAÇÃO   /   %d NA BANDA PARA INICIAR", data.majority)
@@ -92,6 +150,7 @@ function StageAndVoteHUD.new(send: Types.Send, view: Types.View, catalog: () -> 
 		Board = update,
 		Show = if engineer then engineer.Update else nil,
 		Destroy = function()
+			destroyBooth()
 			if engineer then
 				engineer.Destroy()
 			end
