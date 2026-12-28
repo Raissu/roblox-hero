@@ -1,5 +1,7 @@
 """Assistente local para preparar stems e cadastrar músicas no Blox Hero."""
 import argparse
+import hashlib
+import json
 import math
 import re
 import shutil
@@ -7,12 +9,14 @@ import subprocess
 import sys
 import tempfile
 import unicodedata
-import wave
 from datetime import datetime
 from pathlib import Path
 
+import soundfile as sf
+
+from stem_audio import INPUT_GAIN, MODEL_RATE, clean_stems, measure
 from import_clone_hero import (
-    SONGS, STEMS, TRACKS, Timeline, convert, destination, find_song, load_source, select, validate_slug,
+    SONGS, STEMS, TRACKS, chart_end, convert, destination, find_song, load_source, select, validate_slug,
 )
 
 FORMATS = {".ogg": "ogg", ".opus": "ogg", ".mp3": "mp3", ".wav": "wav",
@@ -87,41 +91,42 @@ def sources(folder):
     return parts
 
 
-def decode(exe, inputs, target):
+def decode(exe, inputs, target, rate, gain=1):
     args = []
     for path in inputs:
         args.extend(["-protocol_whitelist", "file", "-f", FORMATS[path.suffix.lower()], "-i", path])
-    graph = "".join(f"[{i}:a:0]aresample={RATE},aformat=channel_layouts=stereo[a{i}];"
+    graph = "".join(f"[{i}:a:0]aresample={rate}:filter_size=64:osf=fltp,aformat=channel_layouts=stereo[a{i}];"
                     for i in range(len(inputs)))
     graph += "".join(f"[a{i}]" for i in range(len(inputs)))
     if len(inputs) > 1:
-        graph += (f"amix=inputs={len(inputs)}:duration=longest:normalize=0,"
-                  "alimiter=limit=0.95:level=0:latency=1[out]")
-    else:
-        graph += "anull[out]"
-    run(exe, *args, "-filter_complex", graph, "-map", "[out]", "-c:a", "pcm_s16le", target)
-    with wave.open(str(target), "rb") as wav:
-        return wav.getnframes()
+        graph += f"amix=inputs={len(inputs)}:duration=longest:normalize=0,"
+    graph += f"volume={gain}[out]"
+    run(exe, *args, "-filter_complex", graph, "-map", "[out]", "-c:a", "pcm_f32le", target)
+    return sf.info(target).frames
 
 
-def separate(exe, mix, temp):
+def separate(exe, mix, temp, fast, cleanup, min_ms):
     print("Modo Single Track detectado: iniciando separação automática via Demucs...", flush=True)
-    # Normalize compressed formats even when only imageio-ffmpeg is installed.
     audio = temp / "song.wav"
-    if not 0 < decode(exe, [mix], audio) < RATE * 420:
-        raise ValueError("O áudio precisa ter duração positiva e inferior a 7 minutos.")
+    frames = decode(exe, [mix], audio, MODEL_RATE, INPUT_GAIN)
+    check_length(frames, MODEL_RATE, min_ms)
+    shifts, overlap = (2, 0.25) if fast else (4, 0.5)
+    print(f"  {MODEL}: shifts={shifts}, overlap={overlap}, limpeza={cleanup}", flush=True)
     result = subprocess.run([sys.executable, "-m", "demucs", "-n", MODEL,
-                             "--shifts", "2", "-o", str(temp), str(audio)])
+                             "--shifts", str(shifts), "--overlap", str(overlap),
+                             "--float32", "--clip-mode", "none", "-o", str(temp), str(audio)])
     if result.returncode:
         raise ValueError("Demucs falhou. Confira a saída acima, a instalação "
                          "(python -m pip install demucs) e o acesso ao modelo.")
-    stems = {}
-    for key in TRACKS:
-        path = temp / MODEL / audio.stem / f"{key.lower()}.wav"
-        if not path.is_file() or path.is_symlink() or not path.stat().st_size:
-            raise ValueError(f"Demucs não gerou {path.name}.")
-        stems[key] = [path]
-    return stems
+    clean_stems(temp / MODEL / audio.stem, temp, frames, cleanup)
+    return {key: [temp / f"{key.lower()}.wav"] for key in TRACKS}
+
+
+def check_length(frames, rate, min_ms):
+    if not 0 < frames < rate * 420:
+        raise ValueError("O áudio precisa ter duração positiva e inferior a 7 minutos.")
+    if math.ceil(frames * 1000 / rate) < min_ms:
+        raise ValueError("A partitura termina depois do áudio. Confira o pacote e o delay do song.ini.")
 
 
 def publish(files):
@@ -138,25 +143,58 @@ def publish(files):
         raise
 
 
-def verify(exe, paths):
-    """Decode each MP3 completely, including gapless trimming, before accepting IDs."""
-    durations = []
+class PeakOverflow(ValueError):
+    def __init__(self, peak):
+        super().__init__("Saturação nos MP3 ou na soma. Reduza o ganho das fontes.")
+        self.peak = peak
+
+
+def verify(exe, paths, single=False, expected=None):
+    """Validate the actual decoded upload, including the sum after lossy coding."""
+    paths = list(paths)
     for path in paths:
         if not path.is_file() or path.is_symlink() or not 0 < path.stat().st_size < 20_000_000:
             raise ValueError(f"MP3 ausente, inválido ou grande demais: {path}")
-        log = run(exe, "-f", "mp3", "-i", path, "-progress", "pipe:1", "-f", "null", "-")
-        times = re.findall(r"^out_time_us=(\d+)$", log, re.M)
-        if not times or int(times[-1]) == 0:
-            raise ValueError(f"Sem áudio decodificável: {path}")
-        durations.append(int(times[-1]))
-    if max(durations) - min(durations) > 1000:
-        raise ValueError("Os MP3 têm durações diferentes. Prepare novamente os arquivos.")
-    if max(durations) >= 420_000_000:
-        raise ValueError("A faixa excede o limite de duração para upload.")
-    return math.ceil(max(durations) / 1000)
+        run(exe, "-f", "mp3", "-i", path, "-f", "null", "-")
+    rate, lengths, peaks = measure(paths)
+    if min(lengths) != max(lengths) or (expected and (rate, lengths[0]) != expected):
+        raise ValueError("Duração dos MP3 divergente. Prepare novamente os arquivos.")
+    check_length(int(lengths[0]), rate, 0)
+    for path, peak in zip(paths, peaks):
+        if peak < 1e-6:
+            if single:
+                raise ValueError(f"Canal separado silencioso: {path.name}")
+            print(f"  Atenção: {path.name} está silencioso.")
+    if max(peaks) >= 1:
+        raise PeakOverflow(max(peaks))
+    print(f"  {rate} Hz, {lengths[0]} amostras. Pico da soma: "
+          f"{20 * math.log10(max(peaks[-1], 1e-12)):.1f} dBFS")
+    return math.ceil(int(lengths[0]) * 1000 / rate)
 
 
-def prepare(folder, slug, resume=False):
+def mix_signature(mix):
+    with mix.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def validate_cache(marker, mix, fast, cleanup, resume):
+    raw = marker.read_text(encoding="utf-8")
+    if raw == mix.name:
+        print("  Separação antiga sem assinatura. Confira a origem dos WAVs.")
+        return
+    try:
+        info = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ValueError("Marcador Single Track inválido.") from exc
+    if (not isinstance(info, dict) or info.get("mix") != mix.name
+            or info.get("sha256") != mix_signature(mix)):
+        raise ValueError("Mixagem alterada. Separe novamente em uma pasta nova.")
+    if not resume and (info.get("fast") != fast or info.get("cleanup") != cleanup):
+        raise ValueError("Perfil diferente do cache. Use uma pasta nova para comparar.")
+    print("  Reutilizando separação anterior.")
+
+
+def prepare(folder, slug, resume=False, *, fast=False, cleanup=True, min_ms=0):
     validate_slug(slug)
     exe = ffmpeg_path()
     output = folder / "roblox_upload"
@@ -164,11 +202,9 @@ def prepare(folder, slug, resume=False):
         raise ValueError("A saída precisa ficar dentro da pasta da música.")
     marker = folder / SINGLE_MARKER
     paths = {k: output / f"{slug}_{k.lower()}.mp3" for k in STEMS}
-    if resume:
-        if marker.is_file():
-            paths.pop("Backing")
+    if resume and not marker.is_file():
         return verify(exe, paths.values())
-    if any(p.exists() or p.is_symlink() for p in paths.values()):
+    if not resume and any(p.exists() or p.is_symlink() for p in paths.values()):
         raise ValueError("Já existem MP3 de destino. Use --resume ou mova-os antes de refazer.")
     parts = sources(folder)
     backing = parts["Backing"]
@@ -176,9 +212,12 @@ def prepare(folder, slug, resume=False):
     reuse = marker.is_file()
     if reuse:
         expected = {k: [folder / f"{k.lower()}.wav"] for k in TRACKS}
-        if (not mix or marker.read_text(encoding="utf-8") != mix.name
-                or any(parts[k] != expected[k] for k in TRACKS)):
+        if not mix or any(parts[k] != expected[k] for k in TRACKS):
             raise ValueError("Pacote Single Track alterado. Confira os WAVs e " + SINGLE_MARKER)
+        validate_cache(marker, mix, fast, cleanup, resume)
+    if resume:
+        paths.pop("Backing")
+        return verify(exe, paths.values(), True)
     needs_separation = mix is not None and not any(parts[k] for k in TRACKS)
     if reuse or needs_separation:
         paths.pop("Backing")
@@ -188,27 +227,53 @@ def prepare(folder, slug, resume=False):
         temp = Path(scratch)
         files = []
         if needs_separation:
-            parts = separate(exe, mix, temp)
+            parts = separate(exe, mix, temp, fast, cleanup, min_ms)
             stamp = temp / SINGLE_MARKER
-            stamp.write_text(mix.name, encoding="utf-8")
+            stamp.write_text(json.dumps({"mix": mix.name, "sha256": mix_signature(mix),
+                                         "fast": fast, "cleanup": cleanup}), encoding="utf-8")
             files.append((stamp, marker))
             for inputs in parts.values():
                 wav = inputs[0]
                 files.append((wav, folder / wav.name))
-        frames = 0
+        single = reuse or needs_separation
+        rate = MODEL_RATE if single else RATE
+        pcm = {}
         for stem, inputs in parts.items():
             print(f"  {stem}: {', '.join(p.name for p in inputs) or 'ausente, canal silencioso'}")
             if inputs:
-                frames = max(frames, decode(exe, inputs, temp / f"{stem}.wav"))
-        if not 0 < frames < RATE * 420:
-            raise ValueError("O áudio precisa ter duração positiva e inferior a 7 minutos.")
-        for stem, path in paths.items():
-            args = (["-i", temp / f"{stem}.wav"] if parts[stem] else
-                    ["-f", "lavfi", "-i", f"anullsrc=r={RATE}:cl=stereo"])
-            run(exe, *args, "-af", f"apad=whole_len={frames},atrim=end_sample={frames}",
-                "-map_metadata", "-1", "-c:a", "libmp3lame", "-b:a", "192k", temp / path.name)
-        duration = verify(exe, [temp / path.name for path in paths.values()])
-        files.extend((temp / path.name, path) for path in paths.values())
+                if needs_separation:
+                    pcm[stem] = inputs[0]
+                else:
+                    pcm[stem] = temp / f"{stem}.wav"
+                    decode(exe, inputs, pcm[stem], rate)
+        _, lengths, peaks = measure(list(pcm.values()))
+        frames = int(max(lengths))
+        check_length(frames, rate, min_ms)
+        if single and min(peaks[:-1]) < 1e-6:
+            raise ValueError("Canal separado silencioso. Confira a mixagem original.")
+        if single and min(lengths) != frames:
+            raise ValueError("Os WAVs separados têm durações diferentes.")
+        # Use a single attenuator for all stems. Never boost a quiet recording.
+        gain = min(1, 10 ** (-2 / 20) / max(max(peaks), 1e-12))
+        for attempt in range(2):
+            encoded = temp / f"encode-{attempt}"
+            encoded.mkdir()
+            print(f"  Ganho comum: {20 * math.log10(gain):.2f} dB")
+            for stem, path in paths.items():
+                args = (["-i", pcm[stem]] if stem in pcm else
+                        ["-f", "lavfi", "-i", f"anullsrc=r={rate}:cl=stereo"])
+                run(exe, *args, "-af", f"volume={gain},apad=whole_len={frames},atrim=end_sample={frames}",
+                    "-map_metadata", "-1", "-c:a", "libmp3lame", "-b:a", "320k", encoded / path.name)
+            uploads = [encoded / path.name for path in paths.values()]
+            try:
+                duration = verify(exe, uploads, single, (rate, frames))
+                break
+            except PeakOverflow as exc:
+                if attempt:
+                    raise
+                print("  Pico após codificação. Recriando os MP3 a partir dos WAVs.")
+                gain *= 10 ** (-2 / 20) / exc.peak
+        files.extend(zip(uploads, paths.values()))
         publish(files)
         for path in paths.values():
             print(f"  OK  {path.name}")
@@ -224,7 +289,7 @@ def asset_id(stem):
         print("Use o ID numérico positivo ou rbxassetid:// seguido do ID.")
 
 
-def add(folder, slug, resume, prepare_only):
+def add(folder, slug, resume, prepare_only, *, fast=False, cleanup=True):
     print("ETAPA A  /  Partitura e áudio")
     folder = folder or input("Pasta da música: ").strip().strip("\"'")
     if not folder:
@@ -248,10 +313,9 @@ def add(folder, slug, resume, prepare_only):
     tracks = select(data)
     for role, levels in tracks.items():
         print(f"  {role}: " + ", ".join(f"{k} {len(v)}" for k, v in levels.items()))
-    duration = prepare(folder, slug, resume)
-    clock = Timeline(data)
-    if any(clock.seconds(t + n) * 1000 > duration for levels in tracks.values()
-           for notes in levels.values() for t, _, n in notes):
+    min_ms = chart_end(data, tracks) * 1000
+    duration = prepare(folder, slug, resume, fast=fast, cleanup=cleanup, min_ms=min_ms)
+    if duration < min_ms:
         raise ValueError("A partitura termina depois do áudio. Confira o pacote e o delay do song.ini.")
     print(f"Áudio validado ({duration / 1000:.3f} s): {folder / 'roblox_upload'}")
     if prepare_only:
@@ -266,7 +330,7 @@ def add(folder, slug, resume, prepare_only):
     stems = {stem: asset_id(stem) for stem in channels}
     if single:
         stems["Backing"] = SILENT_ID
-    module = convert(data, slug, duration, stems=stems)
+    module = convert(data, slug, duration, stems=stems, tracks=tracks)
     target.parent.mkdir(parents=True, exist_ok=True)
     with target.open("x", encoding="utf-8", newline="\n") as stream:
         stream.write(module)
@@ -277,6 +341,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--folder", help="Pasta que contém notes.chart ou notes.mid")
     parser.add_argument("--id", help="ID alternativo, por exemplo artista-musica")
+    parser.add_argument("--fast", action="store_true", help="Demucs com 2 shifts e overlap de 25%")
+    parser.add_argument("--no-cleanup", action="store_true", help="Desativar a redução de vazamento")
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--remove", metavar="ID", help="Retirar uma música do catálogo")
     action.add_argument("--prepare-only", action="store_true", help="Parar antes dos Asset IDs")
@@ -286,11 +352,12 @@ def main():
         if args.remove is not None:
             remove(args.remove)
         else:
-            add(args.folder, args.id, args.resume, args.prepare_only)
+            add(args.folder, args.id, args.resume, args.prepare_only,
+                fast=args.fast, cleanup=not args.no_cleanup)
     except (KeyboardInterrupt, EOFError):
         print("\nInterrompido. Nenhum upload automático.")
         return 1
-    except (OSError, ValueError, KeyError, IndexError, ZeroDivisionError, wave.Error) as exc:
+    except (OSError, ValueError, KeyError, IndexError, ZeroDivisionError, sf.LibsndfileError) as exc:
         print(f"Erro: {exc}", file=sys.stderr)
         return 1
     return 0
