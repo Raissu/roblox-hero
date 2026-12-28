@@ -24,6 +24,11 @@ local Stage = require(script.UI.Screens.StageAndVoteHUD)
 local UI = require(script.UI.Surface)
 local T = require(script.UI.DesignTokens)
 
+-- A distância limita a câmera padrão. Os planos Scriptable controlam o próprio CFrame.
+local player = Players.LocalPlayer
+local previousZoom = player.CameraMaxZoomDistance
+player.CameraMaxZoomDistance = math.min(previousZoom, 18)
+
 local net = LobbyNet.connect()
 local cleanup = Cleanup.new()
 local effects = ShowSFX.new()
@@ -251,6 +256,7 @@ cleanup:Add(net.Board.OnClientEvent:Connect(function(board: Types.Board)
 	end
 end))
 script.Destroying:Once(function()
+	player.CameraMaxZoomDistance = previousZoom
 	serial += 1
 	cleanup:Destroy()
 	effects.Destroy()

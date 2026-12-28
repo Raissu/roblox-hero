@@ -100,7 +100,7 @@ function ShowLightingController.new(arenaName: string, clock: Types.Clock)
 			f.lens.CFrame = cf * CFrame.new(f.length, 0, 0)
 			f.target.Position = Vector3.new((aim - f.lens.Position).Magnitude, 0, 0)
 			f.lens.Color = f.tint:Lerp(tint, level)
-			f.spot.Brightness = level * (if garage then 0.9 else 0.5)
+			f.spot.Brightness = level * (if garage then 0.9 else 1.35)
 		end
 	end))
 	return table.freeze({
