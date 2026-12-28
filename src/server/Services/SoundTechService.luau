@@ -3,12 +3,12 @@
 local TweenService = game:GetService("TweenService")
 local Shared = game:GetService("ReplicatedStorage").Shared
 local Config = require(Shared.Config.ShowConfig)
-local Catalog = require(Shared.SongCatalog)
 local Stage = require(script.Parent.StageService)
 local SoundTechService = {}
 
 local function flash(light: Light, brightness: number, seconds: number)
-	local resting = light.Brightness
+	local resting = light:GetAttribute("RestBrightness") or light.Brightness
+	light:SetAttribute("RestBrightness", resting)
 	light.Brightness = brightness
 	local fade = TweenService:Create(light, TweenInfo.new(seconds), { Brightness = resting })
 	fade.Completed:Once(function()
@@ -31,19 +31,9 @@ end
 
 function SoundTechService.activate(room: Stage.Room, arena: Model, player: Player, session: string, action: string, db: number?): boolean
 	local clock = room.clock
-	local board = room.board
-	local palette = Config.Palettes[action] ~= nil
-	local motion = table.find(Config.Motions, action) ~= nil
-	local key = if palette then "palette" elseif motion then "motion" else action
-	local cooldown = if palette or motion then 0.65 else Config.Cooldowns[action]
+	local show = room.show
 	if room.phase ~= "Playing" or room.members[player] ~= "Engineer" or not clock
-		or clock.id ~= session or not board or not cooldown then
-		return false
-	end
-	local now = workspace:GetServerTimeNow()
-	local elapsed = now - clock.start
-	local show = board.show
-	if elapsed < 0 or elapsed >= clock.duration or now < (show.readyAt[key] or 0) then
+		or clock.id ~= session or not show or workspace:GetServerTimeNow() >= clock.start + clock.duration then
 		return false
 	end
 	if table.find(Config.Channels, action) then
@@ -51,37 +41,23 @@ function SoundTechService.activate(room: Stage.Room, arena: Model, player: Playe
 			return false
 		end
 		show.gains[action] = db
-		show.readyAt[action] = now + cooldown
-		return true
 	elseif db ~= nil then
 		return false
-	elseif palette or motion then
-		if palette then
-			show.palette = action
-		else
-			show.motion = action
-		end
-		show.readyAt[key] = now + cooldown
-		return true
-	elseif action == "REVERB" or action == "PUNCH" then
-		if action == "REVERB" then
-			show.reverb = not show.reverb
-		else
-			show.punch = not show.punch
-		end
-		show.readyAt[action] = now + cooldown
-		return true
-	end
-	local devices = arena:FindFirstChild("ShowFX")
-	if not devices then
+	elseif Config.Palettes[action] then
+		show.palette = action
+	elseif table.find(Config.Motions, action) then
+		show.motion = action
+	elseif action == "REVERB" then
+		show.reverb = not show.reverb
+	elseif action == "PUNCH" then
+		show.punch = not show.punch
+	elseif table.find(Config.Effects, action) then
+		local devices = arena:FindFirstChild("ShowFX")
+		if not devices then return false end
+		trigger(devices, action)
+	else
 		return false
 	end
-	show.readyAt[action] = now + cooldown
-	trigger(devices, action)
-	-- Um comando no pulso vale o dobro. A pontuação técnica é independente da banda.
-	local tempo = Catalog.TempoAt(Catalog.ById[clock.song], elapsed)
-	local beats = tempo.beat + (elapsed - tempo.time) / tempo.period
-	show.points += if math.abs(beats - math.round(beats)) <= 0.16 then 100 else 50
 	return true
 end
 

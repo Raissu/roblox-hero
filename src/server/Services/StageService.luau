@@ -12,7 +12,7 @@ export type Room = {
 	levels: { [Player]: Types.Difficulty },
 	members: { [Player]: Types.Role }, votes: { [Player]: string },
 	phase: Types.Phase, endsAt: number, song: string,
-	clock: Types.Clock?, scoring: typeof(ScoreService.new({} :: Types.Clock, {}, {}, false, function() end))?, board: Types.Board?,
+	show: Types.Show?, clock: Types.Clock?, scoring: typeof(ScoreService.new({} :: Types.Clock, {}, {}, false, function() end))?, board: Types.Board?,
 }
 
 local StageService = {}
@@ -30,7 +30,7 @@ function StageService.new(mode: Types.Mode, id: string, name: string, limit: num
 	return {
 		mode = mode, id = id, name = name, limit = limit, levels = {}, members = {}, votes = {},
 		song = if Catalog.Songs[1] then Catalog.Songs[1].id else "", phase = "WaitingForBand", endsAt = 0,
-		code = nil, host = nil, scoring = nil, board = nil, clock = nil,
+		show = nil, code = nil, host = nil, scoring = nil, board = nil, clock = nil,
 	}
 end
 
@@ -40,6 +40,7 @@ function StageService.reset(room: Room)
 	end
 	room.clock = nil
 	room.board = nil
+	room.show = nil
 	room.scoring = nil
 	room.phase = if StageService.hasBand(room) then "Ready" else "WaitingForBand"
 	room.endsAt = 0
@@ -57,6 +58,10 @@ function StageService.play(room: Room, song: string)
 	room.clock = clock
 	room.endsAt = clock.start + clock.duration + 0.5
 	room.phase = "Playing"
+	room.show = {
+		palette = "WACKEN_AMBER", motion = "STATIC_FOCUS", reverb = false, punch = false,
+		gains = { Guitar = 0, Bass = 0, Drums = 0, Backing = 0, Master = 0, Low = 0, Mid = 0, High = 0 },
+	}
 	local remote = Net.connect().Judgement
 	local scoring = ScoreService.new(clock, room.members, room.levels, room.mode == "Soundcheck", function(musician, judgement)
 		for viewer, role in room.members do
@@ -95,6 +100,7 @@ function StageService.step(room: Room, now: number): boolean
 		room.scoring.Destroy()
 		room.scoring = nil
 		room.clock = nil
+		room.show = nil
 		room.phase = "Results"
 		room.endsAt = now + 8
 	elseif room.phase == "Voting" then

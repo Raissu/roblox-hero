@@ -41,8 +41,6 @@ function ScoreService.new(clock: Types.Clock, members: { [Player]: Types.Role },
 	local performers: { [Player]: Performer } = {}
 	local board: Types.Board = {
 		session = clock.id, total = 0, mvp = "—", scores = {}, crew = {},
-		show = { palette = "WACKEN_AMBER", motion = "STATIC_FOCUS",
-			gains = { Guitar = 0, Bass = 0, Drums = 0, Backing = 0 }, reverb = false, punch = false, points = 0, readyAt = {} },
 	}
 	local claims: { [string]: { [number]: boolean } } = {}
 	local function join(player: Player, role: Types.Role, difficulty: Types.Difficulty)
@@ -174,7 +172,7 @@ function ScoreService.new(clock: Types.Clock, members: { [Player]: Types.Role },
 		end
 		table.clear(board.crew)
 		for player, role in members do
-			if role == "Engineer" or role == "Vocals" then
+			if role == "Vocals" then
 				board.crew[role] = player.DisplayName
 			end
 		end
