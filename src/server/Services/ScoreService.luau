@@ -21,8 +21,9 @@ function ScoreService.new(clock: Types.Clock, members: { [Player]: Types.Role },
 			feedback(actor.player, if points == 0 then "Miss" elseif points == 100 then "Perfect" else "Good")
 		end
 		score.attempts += 1
-		score.missed = points == 0
-		if score.missed then
+		-- Fechar uma cauda antiga não apaga um erro mais recente em outra pista.
+		if not held or points == 0 then score.missed = points == 0 end
+		if points == 0 then
 			score.combo = 0
 			score.multiplier = 1
 		else
@@ -130,7 +131,7 @@ function ScoreService.new(clock: Types.Clock, members: { [Player]: Types.Role },
 			end
 			expire(actor, elapsed)
 			actor.holds[index] = nil
-			local sustained = elapsed >= note.time + note.duration - Config.ReleaseGraceMs / 1000
+			local sustained = elapsed + 0.000001 >= note.time + note.duration - Config.ReleaseGraceMs / 1000
 			award(actor, if sustained then points else 0, true)
 		else
 			if index < actor.cursor or actor.claimed[index] or (packet.judgement ~= "Perfect" and packet.judgement ~= "Good") then
