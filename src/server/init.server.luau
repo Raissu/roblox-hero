@@ -98,6 +98,7 @@ local function send(player: Player, listings: { Types.Listing })
 	local model = joined and arenas.Get(room)
 	local slots = model and model:FindFirstChild("StageSlots")
 	local engineer = slots and slots:FindFirstChild("Engineer")
+	local votes, support, majority = Stage.tally(room)
 	local view: Types.View = {
 		seats = seats, difficulty = room.levels[player] or preferences[player] or "Medium",
 		desk = if engineer and engineer:IsA("BasePart") then engineer.CFrame else nil,
@@ -105,7 +106,7 @@ local function send(player: Player, listings: { Types.Listing })
 		mode = if joined then room.mode else nil,
 		name = room.name, phase = room.phase, song = room.song, endsAt = room.endsAt,
 		role = room.members[player] or "Audience", audience = audience,
-		votes = Stage.tally(room), vote = room.votes[player], host = room.host == player,
+		votes = votes, support = support, majority = majority, vote = room.votes[player], host = room.host == player,
 		code = room.code, count = Garage.count(room),
 		clock = if joined then room.clock else nil,
 		show = if joined then room.show else nil,
@@ -200,10 +201,8 @@ cleanup:Add(net.Action.OnServerEvent:Connect(function(player: Player, action: st
 		end
 	elseif action == "Release" and value == nil and room.members[player] ~= "Audience" and room.mode ~= "Soundcheck" then
 		seat(player, "Audience")
-	elseif action == "Vote" and value and Catalog.ById[value] and Stage.hasBand(room) and room.phase == "Voting"
-		and workspace:GetServerTimeNow() < room.endsAt then
-		room.votes[player] = value
-		dirty = true
+	elseif action == "Vote" and value then
+		if Stage.vote(room, player, value, workspace:GetServerTimeNow()) then dirty = true end
 	elseif action == "Play" and value and Catalog.ById[value] and room.mode == "Garage" then
 		if not Stage.hasBand(room) then
 			notice(player, "Aguardando músicos. Assuma um instrumento ou o microfone.")

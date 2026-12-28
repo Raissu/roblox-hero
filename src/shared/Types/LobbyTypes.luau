@@ -21,7 +21,7 @@ export type Listing = { id: string, name: string, count: number, limit: number, 
 export type View = {
 	seats: { [string]: string }, difficulty: Difficulty, desk: CFrame?,
 	arena: string?, mode: Mode?, phase: Phase, name: string, role: Role, host: boolean, code: string?,
-	votes: { [string]: number }, vote: string?,
+	votes: { [string]: number }, support: { [string]: number }, majority: number, vote: string?,
 	endsAt: number, song: string, clock: Clock?, show: Show?, board: Board?,
 	public: { Listing }, audience: number, count: number,
 }
@@ -38,6 +38,9 @@ local levels: { Difficulty } = { "Easy", "Medium", "Expert" }
 local roles: { Role } = { "Guitar", "Bass", "Drums", "Vocals", "Engineer", "Audience" }
 return table.freeze({
 	Instrument = instrument,
+	InBand = function(role: Role): boolean
+		return instrument(role) ~= nil or role == "Vocals"
+	end,
 	Levels = table.freeze(levels),
 	Roles = table.freeze(roles),
 	Labels = table.freeze({

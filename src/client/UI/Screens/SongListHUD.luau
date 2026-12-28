@@ -1,5 +1,6 @@
 --!strict
 
+local RunService = game:GetService("RunService")
 local Players = game:GetService("Players")
 local Prompts = game:GetService("ProximityPromptService")
 local Shared = game:GetService("ReplicatedStorage").Shared
@@ -35,8 +36,8 @@ local function layout(parent: Instance, horizontal: boolean, gap: number)
 	flow.Parent = parent
 end
 
-local function icon(row: TextButton, x: number, index: number)
-	local tile = UI.frame(row, "Instrument", x, 24, 29, 29, T.Coal)
+local function icon(row: Frame, x: number, index: number)
+	local tile = UI.frame(row, "Instrument", x, 14, 29, 29, T.Coal)
 	local ink = T.Lanes[index]
 	if index == 3 then
 		UI.frame(tile, "Shell", 5, 13, 19, 11, ink)
@@ -53,7 +54,7 @@ local function icon(row: TextButton, x: number, index: number)
 	end
 end
 
-type Row = { button: TextButton, status: TextLabel, stars: TextLabel, points: TextLabel, stripe: Frame }
+type Row = { parts: Frame, tally: TextLabel, group: TextLabel, search: string, button: TextButton, status: TextLabel, stars: TextLabel, points: TextLabel, stripe: Frame }
 function SongListHUD.new(canvas: Frame, send: Types.Send)
 	local cleanup = Cleanup.new()
 	local current: Types.View? = nil
@@ -71,7 +72,20 @@ function SongListHUD.new(canvas: Frame, send: Types.Send)
 	root.ZIndex = 3
 	UI.frame(root, "Rail", 0, 0, 1080, 5, T.Safety)
 	UI.header(root, "SONG LIST", 8, 13, 236, 48, 32)
-	UI.text(root, "GARAGEM   /   CATÁLOGO", 247, 18, 410, 40, 16, T.Safety, T.Digits)
+	local heading = UI.text(root, "", 247, 18, 536, 40, 16, T.Safety, T.Digits)
+	local timer = UI.text(root, "", 800, 16, 110, 42, 22, T.Ivory, T.Digits)
+	local lastSecond = -1
+	local function countdown()
+		local view = current
+		if view and view.mode == "Event" and view.phase == "Voting" and motion.IsOpen() then
+			local seconds = math.max(0, math.ceil(view.endsAt - workspace:GetServerTimeNow()))
+			if seconds == lastSecond then return end
+			lastSecond = seconds
+			timer.Text = tostring(seconds) .. " s"
+			timer.TextColor3 = if seconds <= 5 then T.Safety else T.Ivory
+		end
+	end
+	cleanup:Add(RunService.Heartbeat:Connect(countdown))
 	local search = Instance.new("TextBox")
 	local function close()
 		if search:IsFocused() then search:ReleaseFocus() end
@@ -109,15 +123,16 @@ function SongListHUD.new(canvas: Frame, send: Types.Send)
 	list.ScrollBarImageColor3 = T.Safety
 	list.Parent = root
 	layout(list, false, 6)
-	UI.text(root, "FAIXA   /   ARTISTA", 37, 137, 224, 30, 14, T.Muted, T.Digits)
+	UI.text(root, "ARTISTA   /   FAIXA", 37, 137, 224, 30, 14, T.Muted, T.Digits)
 	UI.text(root, "ANDAMENTO", 286, 137, 140, 30, 14, T.Muted, T.Digits)
 	UI.text(root, "YOUR BEST", 440, 137, 110, 30, 14, T.Muted, T.Digits)
-	UI.text(root, "PISTAS", 565, 137, 106, 30, 14, T.Muted, T.Digits)
+	local column = UI.text(root, "PISTAS", 565, 137, 120, 30, 14, T.Muted, T.Digits)
 	local empty = UI.text(list, "Nenhuma faixa encontrada.", 0, 0, 600, 60, 18, T.Muted)
 	local details = UI.frame(root, "Details", 710, 147, 348, 451, T.Steel)
 	UI.finish(details)
 	local style = UI.text(details, "", 17, 12, 314, 24, 14, T.Safety, T.Digits)
-	local title = UI.text(details, "", 17, 38, 314, 37, 23, T.Ivory, T.Display)
+	local title = UI.text(details, "", 17, 35, 314, 41, 17, T.Ivory, T.Display)
+	title.TextWrapped = true
 	local artist = UI.text(details, "", 17, 76, 314, 25, 17, T.Ivory)
 	local info = UI.text(details, "", 17, 105, 314, 27, 16, T.Muted, T.Digits)
 	UI.frame(details, "Line", 17, 142, 314, 1, T.Rule)
@@ -137,7 +152,9 @@ function SongListHUD.new(canvas: Frame, send: Types.Send)
 	action = UI.button(details, "Session", 17, 382, 314, 52, T.Safety, function()
 		local view, song = current, selected
 		if not view or not song then return end
-		if view.clock and view.song == song.id then
+		if view.mode == "Event" then
+			if view.phase == "Voting" and view.vote ~= song.id then send("Vote", song.id) end
+		elseif view.clock and view.song == song.id then
 			close()
 		elseif view.clock and not confirm then
 			confirm = true
@@ -157,22 +174,40 @@ function SongListHUD.new(canvas: Frame, send: Types.Send)
 	local function refresh()
 		local view = current
 		if not view or not motion.IsOpen() then return end
-		local query = string.lower(search.Text)
+		local voting = view.mode == "Event"
+		heading.Text = if voting then string.format("PALCO   /   %d VOTO%s DA BANDA PARA INICIAR",
+			view.majority, if view.majority == 1 then "" else "S") else "GARAGEM   /   CATÁLOGO"
+		timer.Visible = voting
+		countdown()
+		column.Text = if voting then "BANDA / APOIO" else "PISTAS"
+		local terms = string.split(Catalog.Key(search.Text), " ")
+		for _, row in rows do row.group.Visible = false end
 		local first: Catalog.Song? = nil
-		local order = math.huge
-		for i, song in Catalog.Songs do
+		for _, song in Catalog.Songs do
 			local row = rows[song.id]
 			local rank = table.find(recent, song.id)
 			local tag = string.lower(genre(song))
 			local instrumental = if song.instrumental ~= nil then song.instrumental else song.id == "sherpa"
 			local matches = filter == 1 or (filter == 2 and rank ~= nil) or (filter == 3 and instrumental)
 				or (filter == 4 and (tag:find("metal") ~= nil or tag:find("rock") ~= nil))
-			row.button.Visible = matches and string.find(string.lower(song.title .. " " .. song.artist), query, 1, true) ~= nil
-			row.button.LayoutOrder = if filter == 2 and rank then rank else i
-			if row.button.Visible and row.button.LayoutOrder < order then
-				first, order = song, row.button.LayoutOrder
+			for _, term in terms do
+				if not row.search:find(term, 1, true) then
+					matches = false
+					break
+				end
 			end
-			row.status.Text = if view.clock and view.song == song.id then "AO VIVO" else ""
+			row.button.Visible = matches
+			if matches then
+				row.group.Visible = true
+				first = first or song
+			end
+			row.status.Text = if voting and view.vote == song.id then "SEU VOTO"
+				elseif view.clock and view.song == song.id then "AO VIVO" else ""
+			row.parts.Visible = not voting
+			row.tally.Visible = voting
+			if voting then
+				row.tally.Text = string.format("%d  /  %d", view.votes[song.id] or 0, view.support[song.id] or 0)
+			end
 		end
 		local pick = selected
 		if not pick or not rows[pick.id].button.Visible then pick = first end
@@ -194,6 +229,14 @@ function SongListHUD.new(canvas: Frame, send: Types.Send)
 			local name = view.seats[role]
 			label.Text = if name then "@" .. name else "Vaga livre"
 		end
+		if voting then
+			local chosen = view.vote == pick.id
+			action.Interactable = not chosen
+			action.BackgroundColor3 = if chosen then T.Lanes[1] else T.Safety
+			action.Text = if chosen then "VOTO REGISTRADO" elseif view.vote then "TROCAR VOTO" else "VOTAR NESTA FAIXA"
+			hint.Text = if Types.InBand(view.role) then "Em empate, o apoio do público decide." else "Seu apoio desempata a votação da banda."
+			return
+		end
 		local live = view.clock ~= nil and view.song == pick.id
 		local waiting = view.phase == "WaitingForBand"
 		action.Interactable = not waiting
@@ -211,26 +254,40 @@ function SongListHUD.new(canvas: Frame, send: Types.Send)
 		tab.LayoutOrder = i
 		buttons[i] = tab
 	end
-	for _, song in Catalog.Songs do
-		local row = UI.button(list, "", 0, 0, 658, 78, T.Steel, function()
+	local groups: { [string]: TextLabel } = {}
+	for i, song in Catalog.Songs do
+		local key = Catalog.Key(song.artist)
+		if not groups[key] then
+			local group = UI.text(list, song.artist, 0, 0, 658, 32, 18, T.Safety, T.Display)
+			group.Name = "Artist"
+			group.LayoutOrder = i * 2 - 1
+			groups[key] = group
+		end
+		local row = UI.button(list, "", 0, 0, 658, 58, T.Steel, function()
 			selected = song
 			refresh()
 		end)
 		row.Name = song.id
-		local stripe = UI.frame(row, "Selected", 0, 0, 5, 78, T.Safety)
-		UI.text(row, song.title, 15, 8, 235, 32, 19, T.Ivory, T.Display)
-		UI.text(row, song.artist, 15, 40, 235, 26, 15, T.Muted)
-		UI.text(row, metadata(song), 264, 11, 148, 26, 14, T.Ivory, T.Digits)
-		for i = 1, 3 do icon(row, 543 + (i - 1) * 35, i) end
+		row.LayoutOrder = i * 2
+		local stripe = UI.frame(row, "Selected", 0, 0, 5, 58, T.Safety)
+		local track = UI.text(row, song.title, 15, 3, 235, 52, 16, T.Ivory, T.Display)
+		track.TextWrapped = true
+		UI.text(row, metadata(song), 264, 4, 148, 25, 14, T.Ivory, T.Digits)
+		local parts = UI.frame(row, "Parts", 543, 0, 110, 58, T.Steel)
+		parts.BackgroundTransparency = 1
+		for j = 1, 3 do icon(parts, (j - 1) * 35, j) end
+		local tally = UI.text(row, "", 540, 0, 108, 58, 17, T.Safety, T.Digits)
+		tally.TextXAlignment = Enum.TextXAlignment.Center
 		rows[song.id] = {
-			button = row, stripe = stripe,
-			status = UI.text(row, "", 264, 40, 133, 25, 14, T.Lanes[1], T.Display),
-			points = UI.text(row, "—", 418, 9, 110, 28, 17, T.Ivory, T.Digits),
-			stars = UI.text(row, "", 418, 40, 110, 25, 15, T.Safety),
+			button = row, stripe = stripe, group = groups[key], parts = parts, tally = tally,
+			search = key .. " " .. Catalog.Key(song.title),
+			status = UI.text(row, "", 264, 29, 145, 24, 14, T.Lanes[1], T.Display),
+			points = UI.text(row, "—", 418, 3, 110, 26, 17, T.Ivory, T.Digits),
+			stars = UI.text(row, "", 418, 29, 110, 24, 15, T.Safety),
 		}
 	end
 	local function open()
-		if current and current.mode == "Garage" then
+		if current and (current.mode == "Garage" or (current.mode == "Event" and current.phase == "Voting")) then
 			motion.Show()
 			refresh()
 		end
@@ -260,6 +317,7 @@ function SongListHUD.new(canvas: Frame, send: Types.Send)
 		Open = open, Close = close, Record = record,
 		Update = function(view: Types.View)
 			if view.board then record(view.board) end
+			local previous = current
 			current = view
 			if view.clock and session ~= view.clock.id and view.mode ~= "Soundcheck" then
 				session = view.clock.id
@@ -268,7 +326,21 @@ function SongListHUD.new(canvas: Frame, send: Types.Send)
 				table.insert(recent, 1, view.song)
 				if #recent > 10 then table.remove(recent) end
 			end
-			if view.mode ~= "Garage" then close() else refresh() end
+			if view.mode == "Event" and view.phase == "Voting" then
+				if Types.InBand(view.role) and (not previous or previous.mode ~= "Event"
+					or previous.endsAt ~= view.endsAt or not Types.InBand(previous.role)) then
+					filter, selected = 1, nil
+					search.Text = ""
+					list.CanvasPosition = Vector2.zero
+					open()
+				else
+					refresh()
+				end
+			elseif view.mode == "Garage" then
+				refresh()
+			else
+				close()
+			end
 		end,
 		Destroy = function()
 			motion.Destroy()
