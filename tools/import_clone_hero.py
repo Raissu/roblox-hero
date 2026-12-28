@@ -75,7 +75,7 @@ def read_text(path):
 
 
 def midi_notes(track, suffix, ppq):
-    """Pair note events per channel. Ignore solo, HOPO, cymbal and phrase markers."""
+    """Pair note events per channel. Keep fret modifiers separate from playable notes."""
     active = defaultdict(deque)
     tick = 0
     for event in track:
@@ -96,6 +96,9 @@ def midi_notes(track, suffix, ppq):
                     lane = 0  # Expert+ kick
                 elif lane == 5:
                     lane = 4  # Fold fifth pad into the outer pad.
+            elif lane in (5, 6):
+                yield level + suffix, (str(start), "F HOPO" if lane == 5 else "F STRUM")
+                break
             elif lane == -1:
                 lane = 0  # Open fret. Phase Shift open markers already use green.
             if 0 <= lane <= 4:
@@ -318,6 +321,40 @@ def select(data):
     return tracks
 
 
+def hopo_ticks(data, role, level, notes, resolution):
+    """Single fret changes within a third of a beat, overridden by source flags."""
+    if role == "Drums":
+        return set()
+    suffix = TRACKS[role]
+    # Follow select's source priority, including Hard -> Medium and reductions.
+    priority = {"Easy": ("Easy", "Medium", "Hard", "Expert"),
+                "Medium": ("Medium", "Hard", "Expert", "Easy"),
+                "Expert": ("Expert", "Hard", "Medium", "Easy")}
+    rows = next((data[d + suffix] for d in priority[level]
+                 if data.get(d + suffix) and playable(data[d + suffix])), [])
+    flags = defaultdict(set)
+    for tick, event in rows:
+        tag = tuple(event.split()[:2])
+        if tag in {("N", "5"), ("N", "6"), ("F", "HOPO"), ("F", "STRUM")}:
+            flags[int(tick)].add(tag)
+    result = set()
+    for i in range(1, len(notes)):
+        tick, lane, _ = notes[i]
+        prev, prior_lane, _ = notes[i - 1]
+        if (lane == prior_lane or tick == prev or (i >= 2 and notes[i - 2][0] == prev)
+                or (i + 1 < len(notes) and notes[i + 1][0] == tick)):
+            continue
+        linked = (tick - prev) * 3 <= resolution
+        marks = flags.get(tick, ())
+        if ("N", "5") in marks:
+            linked = not linked
+        if ("N", "6") in marks or ("F", "HOPO") in marks:
+            linked = True
+        if linked and ("F", "STRUM") not in marks:
+            result.add(tick)
+    return result
+
+
 def decimal(value):
     return f"{float(value):.12f}".rstrip("0").rstrip(".")
 
@@ -352,9 +389,9 @@ def convert(text, song_id, duration_ms=None, *, stems, tracks=None):
         f'local id = "{song_id}"', f"local duration = {decimal(duration)}", "",
         "local function chart(values: { number }): Types.ChartData",
         "\tlocal notes: { Types.NoteEvent } = {}",
-        "\tfor i = 1, #values, 3 do",
+        "\tfor i = 1, #values, 4 do",
         "\t\tlocal note: Types.NoteEvent = {",
-        '\t\t\ttime = values[i], lane = values[i + 1], duration = values[i + 2], kind = "normal",',
+        '\t\t\ttime = values[i], lane = values[i + 1], duration = values[i + 2], kind = if values[i + 3] == 1 then "hopo" else "normal",',
         "\t\t}", "\t\ttable.insert(notes, table.freeze(note))", "\tend",
         "\treturn table.freeze({ trackId = id, duration = duration, notes = table.freeze(notes) })",
         "end", "", "local tempo: { Types.Tempo } = {",
@@ -363,7 +400,7 @@ def convert(text, song_id, duration_ms=None, *, stems, tracks=None):
         beat = Fraction(tick, timeline.resolution)
         period = rate * timeline.resolution
         lines.append(f"\ttable.freeze({{ time = {decimal(time)}, beat = {decimal(beat)}, period = {decimal(period)} }}),")
-    lines.extend(["}", "", "return table.freeze({", "\tid = id, durationSeconds = duration, looping = false,",
+    lines.extend(["}", "", "return table.freeze({", "\tid = id, durationSeconds = duration, looping = false, hopoDefined = true,",
                   f"\ttitle = {json.dumps(title, ensure_ascii=False)},",
                   f"\tartist = {json.dumps(artist, ensure_ascii=False)},"])
     genre = metadata.get("Genre", "").strip()
@@ -383,13 +420,13 @@ def convert(text, song_id, duration_ms=None, *, stems, tracks=None):
         lines.append(f"\t\t{role} = table.freeze({{")
         for level, notes in levels.items():
             lines.append(f"\t\t\t{level} = chart({{")
-            # Group triples to keep dense modules small in Studio.
+            linked = hopo_ticks(data, role, level, notes, timeline.resolution)
             for i in range(0, len(notes), 6):
                 row = []
                 for tick, lane, length in notes[i:i + 6]:
                     start = seconds(tick)
                     sustain = seconds(tick + length) - start
-                    row.append(f"{decimal(start)}, {lane}, {decimal(sustain)},")
+                    row.append(f"{decimal(start)}, {lane}, {decimal(sustain)}, {int(tick in linked)},")
                 lines.append("\t\t\t\t" + " ".join(row))
             lines.append("\t\t\t}),")
         lines.append("\t\t}),")

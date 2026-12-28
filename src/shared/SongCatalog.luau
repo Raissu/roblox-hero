@@ -4,7 +4,7 @@ local Audio = require(script.Parent.Types.AudioTypes)
 local Rhythm = require(script.Parent.Types.RhythmTypes)
 type Levels = { read Easy: Rhythm.ChartData, read Medium: Rhythm.ChartData, read Expert: Rhythm.ChartData }
 export type Song = Audio.TrackConfig & {
-	read genre: string?, read instrumental: boolean?,
+	read genre: string?, read instrumental: boolean?, read hopoDefined: boolean?,
 	read charts: { read Guitar: Levels, read Bass: Levels, read Drums: Levels },
 	read tempo: { Rhythm.Tempo },
 }
@@ -35,6 +35,7 @@ local function loadSong(module: ModuleScript): Song
 	assert(type(song.title) == "string" and song.title:match("%S")
 		and type(song.artist) == "string" and song.artist:match("%S"), "title/artist")
 	assert(song.genre == nil or type(song.genre) == "string", "genre")
+	assert(song.hopoDefined == nil or type(song.hopoDefined) == "boolean", "hopoDefined")
 	assert(song.instrumental == nil or type(song.instrumental) == "boolean", "instrumental")
 	assert(finite(song.durationSeconds) and song.durationSeconds > 0 and song.looping == false, "duration/looping")
 	for _, asset in { song.stems.Guitar, song.stems.Bass, song.stems.Drums, song.stems.Backing } do
