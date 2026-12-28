@@ -322,7 +322,13 @@ def decimal(value):
     return f"{float(value):.12f}".rstrip("0").rstrip(".")
 
 
-def convert(text, song_id, duration_ms=None, *, stems):
+def chart_end(data, tracks):
+    seconds = Timeline(data).seconds
+    return max(seconds(t + n) for levels in tracks.values() for notes in levels.values()
+               for t, _, n in notes)
+
+
+def convert(text, song_id, duration_ms=None, *, stems, tracks=None):
     if any(not re.fullmatch(r"[1-9][0-9]*", stems.get(key, "")) for key in STEMS):
         raise ValueError("Provide four positive numeric Roblox asset IDs")
     validate_slug(song_id)
@@ -333,8 +339,8 @@ def convert(text, song_id, duration_ms=None, *, stems):
     title, artist = metadata.get("Name", "").strip(), metadata.get("Artist", "").strip()
     if not title or not artist:
         raise ValueError("Missing Song.Name or Song.Artist")
-    tracks = select(data)
-    last = max(seconds(t + n) for levels in tracks.values() for notes in levels.values() for t, _, n in notes)
+    tracks = tracks if tracks is not None else select(data)
+    last = chart_end(data, tracks)
     end = max((seconds(int(t)) for t, v in data.get("Events", [])
                if v == 'E "end"'), default=last)
     duration = max(last, end) if duration_ms is None else Fraction(duration_ms, 1000)
