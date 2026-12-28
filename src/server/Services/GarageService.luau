@@ -68,6 +68,7 @@ function GarageService.new()
 		if room.scoring then
 			room.scoring.Retire(player)
 		end
+		Stage.releaseEngineer(room, player)
 		room.members[player] = nil
 		room.levels[player] = nil
 		room.votes[player] = nil

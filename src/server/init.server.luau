@@ -47,7 +47,9 @@ local function seat(player: Player, role: Types.Role, level: Types.Difficulty?)
 		end
 		arenas.Place(player)
 	else
-		net.Notice:FireClient(player, "Vaga indisponível nesta rodada.")
+		local room = memberships[player]
+		local blocked = role == "Engineer" and room and room.blocked[player.UserId]
+		net.Notice:FireClient(player, if blocked then "Cabine bloqueada até a próxima faixa." else "Vaga indisponível nesta rodada.")
 	end
 end
 arenas = Arena.new(memberships, function(player, role, prompt)
@@ -100,6 +102,7 @@ local function send(player: Player, listings: { Types.Listing })
 	local engineer = slots and slots:FindFirstChild("Engineer")
 	local votes, support, majority = Stage.tally(room)
 	local view: Types.View = {
+		booth = if joined and room.members[player] ~= "Engineer" then SoundTech.poll(room, player) else nil,
 		seats = seats, difficulty = room.levels[player] or preferences[player] or "Medium",
 		desk = if engineer and engineer:IsA("BasePart") then engineer.CFrame else nil,
 		arena = if model then model.Name else nil,
@@ -142,7 +145,25 @@ local function notice(player: Player, message: string)
 	net.Notice:FireClient(player, message)
 end
 
+local function resolveBooth(room: Stage.Room, now: number)
+	local booth = room.booth
+	if not booth or booth.endsAt == 0 then return end
+	if now >= booth.endsAt then
+		Stage.clearPoll(room)
+		dirty = true
+		return
+	end
+	local target = booth.player
+	local poll = SoundTech.poll(room, target)
+	if poll and poll.yes >= poll.needed then
+		room.blocked[target.UserId] = true
+		seat(target, "Audience")
+		notice(target, "A sala liberou a cabine. Você poderá voltar na próxima faixa.")
+	end
+end
+
 local allowed: { [string]: boolean } = {
+	OpenBoothVote = true, BoothYes = true, BoothNo = true,
 	Sync = true, Event = true, Leave = true, Create = true, Join = true,
 	Release = true, Vote = true, Play = true, Soundcheck = true,
 }
@@ -201,6 +222,21 @@ cleanup:Add(net.Action.OnServerEvent:Connect(function(player: Player, action: st
 		end
 	elseif action == "Release" and value == nil and room.members[player] ~= "Audience" and room.mode ~= "Soundcheck" then
 		seat(player, "Audience")
+	elseif value and (action == "OpenBoothVote" or action == "BoothYes" or action == "BoothNo") then
+		local booth = room.booth
+		if not booth or booth.player == player or booth.id ~= value then return end
+		if action == "OpenBoothVote" then
+			if booth.endsAt ~= 0 then return end
+			if not limiter.Allow(player, "BoothCooldown", 1 / 60, 1) then
+				notice(player, "Aguarde 60 s entre votações para liberar a cabine.")
+				return
+			end
+		end
+		local now = workspace:GetServerTimeNow()
+		if SoundTech.vote(room, player, value, action, now) then
+			dirty = true
+			resolveBooth(room, now)
+		end
 	elseif action == "Vote" and value then
 		if Stage.vote(room, player, value, workspace:GetServerTimeNow()) then dirty = true end
 	elseif action == "Play" and value and Catalog.ById[value] and room.mode == "Garage" then
@@ -259,6 +295,7 @@ cleanup:Add(Players.PlayerRemoving:Connect(function(player)
 end))
 
 local function update(room: Stage.Room, now: number)
+	resolveBooth(room, now)
 	if Stage.step(room, now) then
 		dirty = true
 	elseif room.scoring then

@@ -1,5 +1,6 @@
 --!strict
 
+local HttpService = game:GetService("HttpService")
 local Shared = game:GetService("ReplicatedStorage").Shared
 local Types = require(Shared.Types.LobbyTypes)
 local Catalog = require(Shared.SongCatalog)
@@ -8,6 +9,8 @@ local Clock = require(script.Parent.MusicClockService)
 local ScoreService = require(script.Parent.ScoreService)
 
 export type Room = {
+	booth: { player: Player, id: string, endsAt: number, ballots: { [number]: boolean } }?,
+	blocked: { [number]: boolean },
 	mode: Types.Mode, id: string, name: string, limit: number, code: string?, host: Player?,
 	levels: { [Player]: Types.Difficulty },
 	members: { [Player]: Types.Role }, votes: { [Player]: string },
@@ -28,13 +31,42 @@ end
 
 function StageService.new(mode: Types.Mode, id: string, name: string, limit: number): Room
 	return {
-		mode = mode, id = id, name = name, limit = limit, levels = {}, members = {}, votes = {},
+		booth = nil, blocked = {}, mode = mode, id = id, name = name, limit = limit, levels = {}, members = {}, votes = {},
 		song = if Catalog.Songs[1] then Catalog.Songs[1].id else "", phase = "WaitingForBand", endsAt = 0,
 		show = nil, code = nil, host = nil, scoring = nil, board = nil, clock = nil,
 	}
 end
 
+local function balanced(): Types.Show
+	return {
+		palette = "WACKEN_AMBER", motion = "STATIC_FOCUS", reverb = false, punch = false,
+		gains = { Guitar = 0, Bass = 0, Drums = 0, Backing = 0, Master = 0, Low = 0, Mid = 0, High = 0 },
+	}
+end
+
+function StageService.clearPoll(room: Room)
+	local booth = room.booth
+	if booth then
+		booth.id = HttpService:GenerateGUID(false)
+		booth.endsAt = 0
+		table.clear(booth.ballots)
+	end
+end
+
+function StageService.releaseEngineer(room: Room, player: Player)
+	if room.booth and room.booth.player == player then
+		room.booth = nil
+		if room.show then room.show = balanced() end
+	end
+end
+
+local function endRound(room: Room)
+	StageService.clearPoll(room)
+	table.clear(room.blocked)
+end
+
 function StageService.reset(room: Room)
+	if room.clock then endRound(room) end
 	if room.scoring then
 		room.scoring.Destroy()
 	end
@@ -52,16 +84,14 @@ function StageService.play(room: Room, song: string)
 		StageService.reset(room)
 		return
 	end
+	if not room.clock then endRound(room) end
 	StageService.reset(room)
 	local clock = Clock.start(song)
 	room.song = song
 	room.clock = clock
 	room.endsAt = clock.start + clock.duration + 0.5
 	room.phase = "Playing"
-	room.show = {
-		palette = "WACKEN_AMBER", motion = "STATIC_FOCUS", reverb = false, punch = false,
-		gains = { Guitar = 0, Bass = 0, Drums = 0, Backing = 0, Master = 0, Low = 0, Mid = 0, High = 0 },
-	}
+	room.show = balanced()
 	local remote = Net.connect().Judgement
 	local scoring = ScoreService.new(clock, room.members, room.levels, room.mode == "Soundcheck", function(musician, judgement)
 		for viewer, role in room.members do
@@ -138,6 +168,7 @@ function StageService.step(room: Room, now: number): boolean
 		return false
 	end
 	if room.phase == "Playing" and room.scoring then
+		endRound(room)
 		room.board = room.scoring.Snapshot(true)
 		room.scoring.Destroy()
 		room.scoring = nil
@@ -175,6 +206,7 @@ function StageService.seat(room: Room, player: Player, role: Types.Role, level: 
 	if Types.Instrument(role) and (not level or not table.find(Types.Levels, level)) then
 		return false
 	end
+	if role == "Engineer" and (room.mode == "Soundcheck" or room.blocked[player.UserId]) then return false end
 	if role ~= "Audience" then
 		if room.members[player] ~= "Audience" then
 			return false
@@ -193,6 +225,11 @@ function StageService.seat(room: Room, player: Player, role: Types.Role, level: 
 		end
 	end
 	if room.members[player] ~= role then room.votes[player] = nil end
+	if role == "Engineer" then
+		room.booth = { player = player, id = HttpService:GenerateGUID(false), endsAt = 0, ballots = {} }
+	elseif role == "Audience" then
+		StageService.releaseEngineer(room, player)
+	end
 	room.levels[player] = level
 	room.members[player] = role
 	StageService.formationChanged(room)

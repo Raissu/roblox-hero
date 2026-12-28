@@ -2,6 +2,7 @@
 
 local TweenService = game:GetService("TweenService")
 local Shared = game:GetService("ReplicatedStorage").Shared
+local Types = require(Shared.Types.LobbyTypes)
 local Config = require(Shared.Config.ShowConfig)
 local Stage = require(script.Parent.StageService)
 local SoundTechService = {}
@@ -27,6 +28,39 @@ local function trigger(devices: Instance, action: string)
 			flash(device, 28, 0.32)
 		end
 	end
+end
+
+-- Só contam os votos de quem continua na sala. O ocupante não vota em si mesmo.
+function SoundTechService.poll(room: Stage.Room, player: Player): Types.Booth?
+	local booth = room.booth
+	if not booth or room.members[booth.player] ~= "Engineer" then return nil end
+	local yes, eligible = 0, 0
+	for member in room.members do
+		if member ~= booth.player then
+			eligible += 1
+			if booth.ballots[member.UserId] then yes += 1 end
+		end
+	end
+	return {
+		id = booth.id, endsAt = booth.endsAt, vote = booth.ballots[player.UserId],
+		yes = yes, needed = eligible // 2 + 1,
+	}
+end
+
+function SoundTechService.vote(room: Stage.Room, player: Player, id: string, action: string, now: number): boolean
+	local booth = room.booth
+	if not booth or booth.id ~= id or room.members[booth.player] ~= "Engineer"
+		or not room.members[player] or booth.player == player or booth.ballots[player.UserId] ~= nil then
+		return false
+	end
+	if action == "OpenBoothVote" then
+		if booth.endsAt ~= 0 then return false end
+		booth.endsAt = now + 15
+	elseif (action ~= "BoothYes" and action ~= "BoothNo") or now >= booth.endsAt then
+		return false
+	end
+	booth.ballots[player.UserId] = action ~= "BoothNo"
+	return true
 end
 
 function SoundTechService.activate(room: Stage.Room, arena: Model, player: Player, session: string, action: string, db: number?): boolean
