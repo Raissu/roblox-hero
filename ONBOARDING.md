@@ -6,12 +6,23 @@ No Studio, trabalhe em `Workspace.EventArena`. A cópia usada em mapas sem cená
 
 | Pasta | Conteúdo |
 | --- | --- |
-| `VisualDecor` | Cabine FOH, torres e bandeiras |
-| `TentsAndFood` | Tendas de apoio |
-| `Perimeter` | Terreno e barreiras |
+| `VisualDecor` | Cabine FOH, torres, alameda de entrada (`Promenade`) e lounge (`VIP`) |
+| `TentsAndFood` | Tendas, praça de alimentação (`FoodCourt`), lojas (`Merch`) e sanitários (`Restrooms`) |
+| `Perimeter` | Piso contínuo (`Pit`), fechamento (`FestivalBoundary`) e vegetação (`Woodland`) |
 | `StageVisuals` | Palco, cobertura, letreiros e caixas decorativas |
 
 Preserve o pivô `Origin` e os caminhos de `StageSlots` (incluindo os prompts e `AudienceSpawn`), `StageGear`, `PA`, `Screens`, `MovingHeads`, `ShowFX` e `Lights`. Ao trocar piso, escadas ou cabine, confira as colisões e o acesso às vagas em modo Play.
+
+O recinto vai de X −190 a 190 e de Z −196 a 116. O gramado continua além dos muros para cobrir a base. Mova os modelos inteiros para manter as peças invisíveis `Collision` alinhadas com caminhões, araras, troncos e sanitários.
+
+Os modelos da Creator Store foram adaptados como cenário estático. Para consultar os originais na loja, use os IDs abaixo.
+
+| Conjunto | Modelos e IDs |
+| --- | --- |
+| Alimentação | Van 4954918225, tacos 16954040553, mesa 4952022223 |
+| Lojas e serviços | Tenda 13000465491, arara 11429423254, sanitário 8203692483 |
+| Lounge e circulação | Sofá 10638098024, grade 72665671137099 |
+| Vegetação | Pinheiro 5392132809, carvalho 128707014921507 |
 
 O projeto usa uma experiência da conta pessoal do proprietário e um repositório privado no GitHub. Cada pessoa usa suas próprias contas. **Não é preciso criar um grupo pago no Roblox.** O Codex é opcional para desenvolver e testar. O acesso e os limites dependem da conta usada.
 
