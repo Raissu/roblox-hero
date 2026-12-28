@@ -34,6 +34,7 @@ function InputJudge.new(
 	local first = 1
 	local lastHit = 0
 	local window = Config.GoodMs / 1000
+	local anchors: { [number]: number } = {}
 	local holds: { [number]: Engine.Occurrence } = {}
 
 	local function reset()
@@ -41,6 +42,7 @@ function InputJudge.new(
 		lastHit = 0
 		started = false
 		table.clear(holds)
+		table.clear(anchors)
 		for lane in down do
 			highlight(lane, false)
 		end
@@ -48,13 +50,14 @@ function InputJudge.new(
 		for _, entry in entries do
 			retire(entry.index)
 			entry.status = "Pending"
+			entry.missedAt = nil
 		end
 	end
 
 	local function endHold(entry: Engine.Occurrence, now: number)
 		local note = entry.note
 		local early = now < note.time + note.duration - Config.ReleaseGraceMs / 1000
-		holds[note.lane] = nil
+		holds[entry.index] = nil
 		Engine.finish(entry, if early then "Missed" else "Hit", retire)
 		report(entry.index, "Release", now)
 		if early then
@@ -77,10 +80,12 @@ function InputJudge.new(
 				break
 			end
 			if entry.status == "Pending" then
-				Engine.finish(entry, "Missed", retire)
 				lastHit = 0
 				if started then
+					Engine.finish(entry, "Missed", retire, entry.note.time + window + offsets.audioOffsetMs / 1000)
 					feedback("Miss", nil, entry.note.lane)
+				else
+					entry.status = "Skipped"
 				end
 			end
 			first += 1
@@ -94,10 +99,11 @@ function InputJudge.new(
 		local lane = note.lane
 		local best = math.abs(note.time - now)
 		lastHit = closest.index
+		anchors[lane] = closest.index
 		local hit: Types.HitJudgement = if best * 1000 <= Config.PerfectMs + 0.001 then "Perfect" else "Good"
 		if note.duration > 0 then
 			closest.status = "Holding"
-			holds[lane] = closest
+			holds[closest.index] = closest
 		else
 			Engine.finish(closest, "Hit", retire)
 		end
@@ -154,6 +160,17 @@ function InputJudge.new(
 		end
 		if closest then
 			hit(closest, now)
+			local start = closest.slideStart
+			if start then
+				for i = start, #entries do
+					local sibling = entries[i]
+					if sibling.note.time ~= closest.note.time then break end
+					local from = sibling.carryFrom
+					if from and sibling.status == "Pending" and anchors[sibling.note.lane] == from then
+						hit(sibling, now)
+					end
+				end
+			end
 		elseif not preparingAnchor(lane, now) then
 			lastHit = 0
 			report(0, "Miss", now)
@@ -163,16 +180,22 @@ function InputJudge.new(
 
 	local function release(lane: number, allowPull: boolean)
 		down[lane] = nil
+		anchors[lane] = nil
 		highlight(lane, false)
 		local clock = getTime()
 		if clock then
 			local now = advance(clock)
-			local entry = holds[lane]
-			if entry then
-				endHold(entry, now)
+			local targetLane = highest()
+			local blocked = false
+			for _, entry in holds do
+				if entry.note.lane == lane then
+					endHold(entry, now)
+				elseif entry.note.lane == targetLane then
+					blocked = true
+				end
 			end
-			local target = if allowPull then pullTarget(lane, highest()) else nil
-			if target and not holds[target.note.lane] and math.abs(target.note.time - now) <= window then
+			local target = if allowPull then pullTarget(lane, targetLane) else nil
+			if target and not blocked and math.abs(target.note.time - now) <= window then
 				hit(target, now)
 			end
 		end

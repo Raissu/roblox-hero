@@ -3,6 +3,7 @@
 return table.freeze({
 	Panel = Color3.fromHex("424447"),
 	Aluminum = Color3.fromHex("C4C6C3"),
+	DeadNote = Color3.fromHex("77797B"),
 	Signal = Color3.fromHex("88EBA2"),
 	Condensed = Enum.Font.RobotoCondensed,
 	Metal = Color3.fromHex("A49F94"),

@@ -8,12 +8,16 @@ export type Occurrence = {
 	index: number,
 	note: Types.NoteEvent,
 	linked: boolean,
-	status: "Pending" | "Holding" | "Hit" | "Missed",
+	slideStart: number?,
+	carryFrom: number?,
+	missedAt: number?,
+	status: "Pending" | "Holding" | "Hit" | "Missed" | "Skipped",
 }
 local NoteTrackEngine = {}
 
 function NoteTrackEngine.new(chart: Types.ChartData, fretted: boolean, hopoDefined: boolean?): { Occurrence }
 	local entries: { Occurrence } = {}
+	local group, prior = 1, 1
 	for index, note in chart.notes do
 		local previous = chart.notes[index - 1]
 		local before = chart.notes[index - 2]
@@ -23,14 +27,30 @@ function NoteTrackEngine.new(chart: Types.ChartData, fretted: boolean, hopoDefin
 			and previous.time < note.time and (not before or before.time ~= previous.time)
 			and (not after or after.time ~= note.time)
 			and (note.kind == "hopo" or (not hopoDefined and note.time - previous.time <= 0.17))
-		entries[index] = { index = index, note = note, linked = linked, status = "Pending" }
+		if previous and previous.time ~= note.time then
+			prior, group = group, index
+		end
+		-- Só uma casa nova dispara a troca. As demais precisam vir do grupo anterior.
+		local carryFrom: number? = nil
+		local slideStart: number? = nil
+		if fretted and group > 1 and (index > group or (after and after.time == note.time)) then
+			for i = prior, group - 1 do
+				if chart.notes[i].lane == note.lane then carryFrom = i end
+			end
+			if not carryFrom then slideStart = group end
+		end
+		entries[index] = {
+			index = index, note = note, linked = linked, status = "Pending",
+			slideStart = slideStart, carryFrom = carryFrom, missedAt = nil,
+		}
 	end
 	return entries
 end
 
-function NoteTrackEngine.finish(entry: Occurrence, status: "Hit" | "Missed", retire: (number) -> ())
+function NoteTrackEngine.finish(entry: Occurrence, status: "Hit" | "Missed", retire: (number) -> (), now: number?)
+	if status == "Missed" and entry.status == "Pending" then entry.missedAt = now end
 	entry.status = status
-	retire(entry.index)
+	if status == "Hit" then retire(entry.index) end
 end
 
 -- A distância no plano é linear no tempo. A divisão pela profundidade

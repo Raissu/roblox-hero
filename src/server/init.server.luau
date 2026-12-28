@@ -242,7 +242,8 @@ cleanup:Add(net.Show.OnServerEvent:Connect(function(player: Player, session: str
 end))
 
 cleanup:Add(net.NoteHitReport.OnServerEvent:Connect(function(player: Player, packet: Types.NoteHitReport, ...: unknown)
-	if not limiter.Allow(player, "NoteHitReport", 18, 24) or select("#", ...) ~= 0 then
+	-- Um acorde sustentado envia um ataque e uma liberação por nota, inclusive nas trocas.
+	if not limiter.Allow(player, "NoteHitReport", 48, 60) or select("#", ...) ~= 0 then
 		return
 	end
 	local room = memberships[player]
