@@ -88,9 +88,6 @@ local function perform(clock: Types.Clock, role: Types.Role, practice: boolean, 
 		if board.session ~= clock.id then
 			return
 		end
-		lights.Update(board.show)
-		mixer.SetGains(board.show.gains)
-		router.SetFX(board.show.reverb, board.show.punch)
 		local errors: { [AudioTypes.Stem]: boolean } = {}
 		for id, score in board.scores do
 			local session = rhythm
@@ -111,6 +108,11 @@ local function perform(clock: Types.Clock, role: Types.Role, practice: boolean, 
 	end
 	return {
 		Id = clock.id, Change = change, Board = reconcile,
+		Show = function(state: Types.Show)
+			lights.Update(state)
+			router.Apply(state)
+		end,
+		Meters = function() return router.Meters end,
 		Destroy = function()
 			if rhythm then
 				rhythm.Destroy()
@@ -155,6 +157,7 @@ local function show(view: Types.View)
 		performance = perform(clock, view.role, view.mode == "Soundcheck", view.arena, view.difficulty)
 	end
 
+	if performance and view.show then performance.Show(view.show) end
 	if camera then camera.Update(view.seats) end
 	local name = if view.mode then "Room" elseif browsing then "Browser" else "Menu"
 	local previous = page
@@ -175,7 +178,7 @@ local function show(view: Types.View)
 		end
 	end
 	if name == "Room" then
-		page = Stage.new(send, view, songs.Open, function(action, db)
+		page = Stage.new(send, view, songs.Open, if performance then performance.Meters() else {}, function(action, db)
 			if clock then
 				net.Show:FireServer(clock.id, action, db)
 			end
@@ -227,6 +230,14 @@ cleanup:Add(net.State.OnClientEvent:Connect(function(view: Types.View)
 		picker.Close()
 	end
 	show(view)
+end))
+cleanup:Add(net.Show.OnClientEvent:Connect(function(session: string, state: Types.Show)
+	local playing = performance
+	if playing and playing.Id == session then
+		playing.Show(state)
+		local screen = page
+		if screen and screen.Show then screen.Show(state) end
+	end
 end))
 cleanup:Add(net.Board.OnClientEvent:Connect(function(board: Types.Board)
 	local playing = performance

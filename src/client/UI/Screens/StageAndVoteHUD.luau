@@ -10,12 +10,12 @@ local UI = require(script.Parent.Parent.Surface)
 local Engineer = require(script.Parent.EngineerHUD)
 local StageAndVoteHUD = {}
 
-function StageAndVoteHUD.new(send: Types.Send, view: Types.View, catalog: () -> (), trigger: (string, number?) -> ()): UI.Page
+function StageAndVoteHUD.new(send: Types.Send, view: Types.View, catalog: () -> (), meters: { [string]: AudioAnalyzer }, trigger: (string, number?) -> ()): UI.Page
 	local playing = view.phase == "Playing"
 	local musician = playing and Types.Instrument(view.role) ~= nil
 	local canvas, cleanup, close = UI.new(true)
-	local engineer = if view.role == "Engineer" and view.clock and view.board and view.desk
-		then Engineer.new(canvas, view.clock, view.board.show, view.desk, view.mode == "Garage", trigger) else nil
+	local engineer = if view.role == "Engineer" and view.desk
+		then Engineer.new(canvas, view.show, view.desk, view.mode == "Garage", meters, trigger) else nil
 	UI.button(canvas, "SAIR", 924, 12, 148, 40, T.Rust, function() send("Leave") end)
 	if view.mode == "Garage" and not musician then
 		UI.button(canvas, "CATÁLOGO", 553, 12, 166, 40, T.Steel, catalog)
@@ -98,9 +98,6 @@ function StageAndVoteHUD.new(send: Types.Send, view: Types.View, catalog: () -> 
 		end
 	end
 	local function update(data: Types.Board)
-		if engineer then
-			engineer.Update(data.show)
-		end
 		if scoreLabel then
 			scoreLabel.Text = tostring(data.total) .. " PTS"
 		end
@@ -116,11 +113,13 @@ function StageAndVoteHUD.new(send: Types.Send, view: Types.View, catalog: () -> 
 			button.BackgroundColor3 = if data.vote == id then T.Safety else T.Steel
 			button.TextColor3 = if data.vote == id then T.Coal else T.Ivory
 		end
+		if engineer and data.show then engineer.Update(data.show) end
 		if data.board then update(data.board) end
 	end
 	return {
 		Update = refresh,
 		Board = update,
+		Show = if engineer then engineer.Update else nil,
 		Destroy = function()
 			if engineer then
 				engineer.Destroy()

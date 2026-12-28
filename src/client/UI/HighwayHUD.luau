@@ -80,8 +80,8 @@ local function bandPanel(gui: ScreenGui)
 	total.TextXAlignment = Enum.TextXAlignment.Right
 	frame(panel, "Rule", 12, 37, 283, 1, T.Rule)
 	local rows: { Row } = {}
-	local roles = { "Guitar", "Bass", "Drums", "Vocals", "Engineer" }
-	local titles = { "GUITARRA", "BAIXO", "BATERIA", "VOZ", "TÉCNICA" }
+	local roles = { "Guitar", "Bass", "Drums", "Vocals" }
+	local titles = { "GUITARRA", "BAIXO", "BATERIA", "VOZ" }
 	for i, name in roles do
 		local body = frame(panel, name, 12, 42, 283, 40, T.Coal)
 		body.BackgroundTransparency = 1
@@ -102,7 +102,7 @@ local function bandPanel(gui: ScreenGui)
 			local row = rows[i]
 			local name = board.crew[role]
 			local ratio = 1
-			local value = if role == "Engineer" then "FOH" else "MIC"
+			local value = "MIC"
 			for _, score in board.scores do
 				if score.role == role then
 					name = score.name

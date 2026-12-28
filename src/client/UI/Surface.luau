@@ -7,6 +7,7 @@ local Types = require(game:GetService("ReplicatedStorage").Shared.Types.LobbyTyp
 export type Page = {
 	Destroy: () -> (),
 	Update: ((Types.View) -> ())?,
+	Show: ((Types.Show) -> ())?,
 	Board: ((Types.Board) -> ())?,
 }
 local Surface = { finish = Motion.finish, layer = Motion.layer }

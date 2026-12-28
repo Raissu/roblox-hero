@@ -11,6 +11,7 @@ local Net = require(Shared.Network.LobbyNet)
 local RateLimiter = require(script.Security.RateLimiter)
 local Stage = require(script.Services.StageService)
 local Arena = require(script.Services.ArenaService)
+local ShowConfig = require(Shared.Config.ShowConfig)
 local SoundTech = require(script.Services.SoundTechService)
 local Garage = require(script.Services.GarageService)
 
@@ -107,6 +108,7 @@ local function send(player: Player, listings: { Types.Listing })
 		votes = Stage.tally(room), vote = room.votes[player], host = room.host == player,
 		code = room.code, count = Garage.count(room),
 		clock = if joined then room.clock else nil,
+		show = if joined then room.show else nil,
 		board = if joined then room.board else nil,
 		public = if joined then {} else listings,
 	}
@@ -222,16 +224,19 @@ cleanup:Add(net.Action.OnServerEvent:Connect(function(player: Player, action: st
 end))
 
 cleanup:Add(net.Show.OnServerEvent:Connect(function(player: Player, session: string, action: string, db: number?, ...: unknown)
-	if not limiter.Allow(player, "Show", 12, 14) or select("#", ...) ~= 0
+	if not limiter.Allow(player, "Show", 120, 128) or select("#", ...) ~= 0
 		or type(session) ~= "string" or type(action) ~= "string" or #action > 16 or #session > 128
 		or (db ~= nil and type(db) ~= "number") then
 		return
 	end
 	local room = memberships[player]
-	if room then
-		local arena = arenas.Get(room)
-		if arena then
-			SoundTech.activate(room, arena, player, session, action, db)
+	if not room or room.members[player] ~= "Engineer" then return end
+	local effect = table.find(ShowConfig.Effects, action) ~= nil
+	if effect and not limiter.Allow(player, "ShowFX", 12, 16) then return end
+	local arena = arenas.Get(room)
+	if arena and SoundTech.activate(room, arena, player, session, action, db) and not effect then
+		for member in room.members do
+			net.Show:FireClient(member, session, room.show)
 		end
 	end
 end))
