@@ -244,6 +244,7 @@ function HighwayHUD.new(entries: { Engine.Occurrence }, offsets: Types.OffsetSet
 	return table.freeze({
 		Reset = function()
 			result.Visible = false
+			surface.Reset()
 			points.Text = "0000000"
 			target, needle.Rotation = 0, 0
 			combo.Text = "0"

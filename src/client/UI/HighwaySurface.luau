@@ -111,7 +111,11 @@ local function updatePads(pads: { Pad })
 	end
 end
 
-type Slot = { head: Frame, face: Frame, tail: Frame, owner: number }
+local deadSeconds = 0.12
+type Slot = {
+	head: Frame, face: Frame, inlay: Frame, tail: Frame, core: Frame, halo: Frame,
+	owner: number, status: string,
+}
 
 local function park(item: Frame)
 	item.Visible = false
@@ -124,29 +128,37 @@ local function recycle(slot: Slot)
 	slot.owner = 0
 end
 
-local function makePool(track: Frame, entries: { Engine.Occurrence }): { Slot }
+local function makePool(track: Frame, trails: Frame, entries: { Engine.Occurrence }): { Slot }
 	local pool = frame(track, "Notes", 0, 0, 640, line + 16, T.Coal)
 	pool.BackgroundTransparency = 1
 	pool.ClipsDescendants = true
-	local trails = frame(pool, "Trails", 0, 0, 640, line, T.Coal)
-	trails.BackgroundTransparency = 1
 	local slots: { Slot } = {}
 	local first = 1
-	local span = horizon + 2 * Config.MaxOffsetMs / 1000
+	local span = horizon + deadSeconds + (Config.GoodMs + 2 * Config.MaxOffsetMs) / 1000
 	for i, entry in entries do
 		while entries[first].note.time + entries[first].note.duration < entry.note.time - span do
 			first += 1
 		end
 		if i - first + 1 > #slots then
 			local tail = frame(trails, "Hold", 0, 0, 0, 0, T.Safety)
+			local halo = frame(tail, "Halo", 0, 0, 0, 0, T.Ivory)
+			halo.Size = UDim2.fromScale(1.65, 1)
+			halo.Position = UDim2.fromScale(-0.325, 0)
+			halo.BackgroundTransparency = 0.78
+			local core = frame(tail, "Core", 0, 0, 0, 0, T.Ivory)
+			core.Size = UDim2.fromScale(0.32, 1)
+			core.Position = UDim2.fromScale(0.34, 0)
 			local head = frame(pool, "Note", 0, 0, 0, 0, T.Coal)
 			head.AnchorPoint = middle
 			head.BackgroundTransparency = 1
 			disc(head, "Shell", T.Coal, 1, 1, 0.5)
 			local face = disc(head, "Face", T.Ivory, 0.92, 0.76, 0.47)
 			disc(head, "Inset", T.Coal, 0.68, 0.38, 0.45)
-			disc(head, "Inlay", T.Ivory, 0.52, 0.17, 0.42)
-			local slot = { head = head, face = face, tail = tail, owner = 0 }
+			local inlay = disc(head, "Inlay", T.Ivory, 0.52, 0.17, 0.42)
+			local slot = {
+				head = head, face = face, inlay = inlay, tail = tail,
+				core = core, halo = halo, owner = 0, status = "",
+			}
 			recycle(slot)
 			table.insert(slots, slot)
 		end
@@ -154,36 +166,40 @@ local function makePool(track: Frame, entries: { Engine.Occurrence }): { Slot }
 	return slots
 end
 
-local function draw(slot: Slot, entry: Engine.Occurrence, remaining: number)
+local function draw(slot: Slot, entry: Engine.Occurrence, remaining: number, deadProgress: number)
 	local note = entry.note
 	local dx = (note.lane - 3) * pitch
 	local held = entry.status == "Holding"
-	local y, scale = Engine.project(if held then 0 else remaining)
+	local dead = entry.status == "Missed"
+	local y, scale = Engine.project(if held or dead then 0 else remaining)
 	local x = center + dx * scale
-	local color = T.Lanes[note.lane]
-	if slot.owner ~= entry.index then
-		if slot.owner ~= 0 then
-			recycle(slot)
-		end
-		slot.owner = entry.index
+	if slot.owner ~= entry.index or slot.status ~= entry.status then
+		if slot.owner ~= entry.index and slot.owner ~= 0 then recycle(slot) end
+		slot.owner, slot.status = entry.index, entry.status
+		local color = if dead then T.DeadNote else T.Lanes[note.lane]
 		slot.face.BackgroundColor3 = color
-		slot.tail.BackgroundColor3 = color
+		slot.inlay.BackgroundColor3 = if dead then T.Rule else T.Ivory
+		slot.tail.BackgroundColor3 = if held then color:Lerp(T.Ivory, 0.25) else color
+		slot.tail.BackgroundTransparency = if dead then 0.38 elseif held then 0 else 0.16
+		slot.halo.BackgroundColor3 = color
+		slot.core.Visible, slot.halo.Visible = held, held
 	end
 	if note.duration > 0 then
 		local fy, fs = Engine.project(remaining + note.duration)
 		if fy < y then
 			local top = math.min(y, math.max(3, fy))
-			segment(slot.tail, center + dx * fs, top, x, y, 8 * (scale + fs))
+			segment(slot.tail, center + dx * fs, top, x, y, (if held then 11 else 8) * (scale + fs))
 			slot.tail.Visible = true
 		else
 			park(slot.tail)
 		end
 	end
-	if held then
-		park(slot.head)
+	if held or (dead and deadProgress >= 1) then
+		if slot.head.Visible then park(slot.head) end
 	else
-		slot.head.Size = UDim2.fromOffset(88 * scale, 34 * scale)
-		slot.head.Position = UDim2.fromOffset(x, y)
+		local size = scale * (1 - deadProgress)
+		slot.head.Size = UDim2.fromOffset(88 * size, 34 * size)
+		slot.head.Position = UDim2.fromOffset(x, y + 14 * deadProgress)
 		slot.head.Visible = true
 	end
 end
@@ -207,8 +223,12 @@ function HighwaySurface.new(canvas: Frame, entries: { Engine.Occurrence }, offse
 		bar.BackgroundTransparency = 0.62
 		table.insert(beats, bar)
 	end
+	-- Caudas sob os receptores, cabeças à frente. As letras ficam legíveis durante o hold.
+	local trails = frame(track, "Trails", 0, 0, 640, line, T.Coal)
+	trails.BackgroundTransparency = 1
+	trails.ClipsDescendants = true
 	local pads = receptors(track)
-	local slots = makePool(track, entries)
+	local slots = makePool(track, trails, entries)
 	local beatIndex, cursor = 1, 1
 	local previous = -math.huge
 
@@ -244,30 +264,38 @@ function HighwaySurface.new(canvas: Frame, entries: { Engine.Occurrence }, offse
 				beat.Visible = false
 			end
 		end
-		while cursor <= #entries do
-			local entry = entries[cursor]
-			if entry.status == "Holding" or entry.status == "Pending" then
-				break
-			end
-			retire(cursor)
-			cursor += 1
-		end
+		local audio = now - offsets.audioOffsetMs / 1000
 		for i = cursor, #entries do
 			local entry = entries[i]
 			local remaining = entry.note.time - visual
-			if remaining > horizon then
-				break
+			if remaining > horizon then break end
+			local status = entry.status
+			local deadProgress = 0
+			if status == "Missed" then
+				local stamp = entry.missedAt
+				deadProgress = if stamp then math.clamp((now - stamp) / deadSeconds, 0, 1) else 1
 			end
-			if entry.status == "Holding" or (entry.status == "Pending" and remaining >= 0) then
-				draw(slots[1 + (i - 1) % #slots], entry, remaining)
+			-- Depois do ataque, a cauda segue o mesmo relógio que valida a soltura.
+			if status == "Holding" or status == "Missed" then remaining = entry.note.time - audio end
+			if status == "Pending" or status == "Holding"
+				or (status == "Missed" and (deadProgress < 1 or remaining + entry.note.duration > 0)) then
+				draw(slots[1 + (i - 1) % #slots], entry, remaining, deadProgress)
 			else
 				retire(i)
+				if i == cursor then cursor += 1 end
 			end
 		end
 		updatePads(pads)
 	end
 
 	return table.freeze({
+		Reset = function()
+			beatIndex, cursor, previous = 1, 1, -math.huge
+			for _, slot in slots do recycle(slot) end
+			for _, pad in pads do
+				pad.held, pad.animating, pad.pressed, pad.impact = false, true, 0, 0
+			end
+		end,
 		Render = render,
 		Retire = retire,
 		Highlight = function(lane: number, pressed: boolean)
