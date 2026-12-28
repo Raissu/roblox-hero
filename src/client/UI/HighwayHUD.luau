@@ -35,7 +35,7 @@ local function label(parent: Instance, value: string, x: number, y: number, w: n
 	return text
 end
 
-local function calibration(panel: Frame, cleanup: Cleanup.Cleanup, offsets: Types.OffsetSettings)
+local function calibration(panel: Frame, cleanup: Cleanup.Cleanup, offsets: Types.OffsetSettings, changed: () -> ())
 	local function row(y: number, title: string, key: "audioOffsetMs" | "visualOffsetMs")
 		label(panel, title, 16, y, 200, 24, 14, T.Muted, T.Label)
 		local value = label(panel, tostring(if key == "audioOffsetMs" then offsets.audioOffsetMs else offsets.visualOffsetMs) .. " ms", 62, y + 30, 110, 40, 19, T.Ivory, T.Digits, true)
@@ -61,6 +61,7 @@ local function calibration(panel: Frame, cleanup: Cleanup.Cleanup, offsets: Type
 					offsets.visualOffsetMs = nextValue
 				end
 				value.Text = string.format("%+d ms", nextValue)
+				changed()
 			end))
 		end
 	end
@@ -132,7 +133,7 @@ local function bandPanel(canvas: Frame)
 end
 
 function HighwayHUD.new(entries: { Engine.Occurrence }, offsets: Types.OffsetSettings, instrument: string,
-	trackId: string, difficulty: Types.Difficulty, practice: boolean)
+	trackId: string, difficulty: Types.Difficulty, calibrate: (() -> ())?)
 	local cleanup = Cleanup.new()
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "HighwayHUD"
@@ -169,12 +170,12 @@ function HighwayHUD.new(entries: { Engine.Occurrence }, offsets: Types.OffsetSet
 		6, 32, 262, 23, 14, T.Safety, T.Digits, true)
 
 	local meters = Meters.new(canvas)
-	if practice then
+	if calibrate then
 		local panel = frame(canvas, "Soundcheck", 755, 114, 234, 240, T.Steel)
 		UI.finish(panel)
 		frame(panel, "Stripe", 0, 0, 234, 5, T.Safety)
 		UI.header(panel, "SOUNDCHECK", 0, 10, 234, 40, 23)
-		calibration(panel, cleanup, offsets)
+		calibration(panel, cleanup, offsets, calibrate)
 	end
 
 	local function feedback(hit: Types.HitJudgement, lane: number)

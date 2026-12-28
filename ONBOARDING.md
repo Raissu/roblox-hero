@@ -1,5 +1,13 @@
 # Wacken Hero no Windows
 
+## Progresso e calibração na v1.0.0
+
+O servidor soma pontos e um show no fim de cada faixa do Evento ou da Garagem para quem termina em Guitarra, Baixo ou Bateria com pelo menos um acerto validado. Interrupções, Soundcheck e demais vagas ficam fora da contagem. A lista de jogadores exibe os totais acumulados em **Pontos** e **Shows**.
+
+O Soundcheck aceita ajustes de áudio e vídeo de −250 a +250 ms em passos de 5 ms. O campo salvo `videoOffsetMs` corresponde ao `visualOffsetMs` da esteira. A gravação ocorre a cada 60 segundos quando há mudanças, na saída e no encerramento do servidor.
+
+O Studio usa `WackenHero_Studio_v1`. O jogo publicado usa `WackenHero_v1`. Com acesso às APIs desativado, o Studio registra uma falha de acesso e continua em memória. Os dados desse teste duram apenas enquanto o servidor existir. Para testar a persistência entre servidores, use uma experiência de teste com acesso às APIs, conclua uma faixa, ajuste o Soundcheck e confira os valores após parar e iniciar uma nova sessão.
+
 ## Edição da EventArena
 
 No Studio, trabalhe em `Workspace.EventArena`. A cópia usada em mapas sem cenário fica em `src/server/Arenas.rbxm`, junto da Garagem. Ao atualizar esse arquivo, exporte a pasta `Arenas` com os dois modelos.

@@ -9,6 +9,7 @@ local Catalog = require(Shared.SongCatalog)
 local Cleanup = require(Shared.Util.Cleanup)
 local Net = require(Shared.Network.LobbyNet)
 local RateLimiter = require(script.Security.RateLimiter)
+local PlayerData = require(script.Services.PlayerDataService)
 local Stage = require(script.Services.StageService)
 local Arena = require(script.Services.ArenaService)
 local ShowConfig = require(Shared.Config.ShowConfig)
@@ -86,6 +87,8 @@ cleanup:Add(net.Difficulty.OnServerEvent:Connect(function(player: Player, id: nu
 end))
 
 local function send(player: Player, listings: { Types.Listing })
+	local audio, video = PlayerData.settings(player)
+	if not audio or not video then return end
 	local joined = memberships[player]
 	local room = joined or stage
 	local seats: { [string]: string } = {}
@@ -102,6 +105,7 @@ local function send(player: Player, listings: { Types.Listing })
 	local engineer = slots and slots:FindFirstChild("Engineer")
 	local votes, support, majority = Stage.tally(room)
 	local view: Types.View = {
+		audioOffsetMs = audio, videoOffsetMs = video,
 		booth = if joined and room.members[player] ~= "Engineer" then SoundTech.poll(room, player) else nil,
 		seats = seats, difficulty = room.levels[player] or preferences[player] or "Medium",
 		desk = if engineer and engineer:IsA("BasePart") then engineer.CFrame else nil,
@@ -182,6 +186,7 @@ cleanup:Add(net.Action.OnServerEvent:Connect(function(player: Player, action: st
 	if not limiter.Allow(player, action, if action == "Join" or action == "Create" then 0.5 else 3, 3) then
 		return
 	end
+	if not PlayerData.settings(player) then return end
 	local room = memberships[player]
 	if action == "Sync" then
 		send(player, garages.List())
@@ -258,6 +263,13 @@ cleanup:Add(net.Action.OnServerEvent:Connect(function(player: Player, action: st
 	end
 end))
 
+cleanup:Add(net.Calibrate.OnServerEvent:Connect(function(player: Player, session: string, audio: number, video: number, ...: unknown)
+	local room = memberships[player]
+	if not limiter.Allow(player, "Calibrate", 15, 25) or select("#", ...) ~= 0 or not room
+		or room.mode ~= "Soundcheck" or not room.clock or room.clock.id ~= session then return end
+	PlayerData.calibrate(player, audio, video)
+end))
+
 cleanup:Add(net.Show.OnServerEvent:Connect(function(player: Player, session: string, action: string, db: number?, ...: unknown)
 	if not limiter.Allow(player, "Show", 120, 128) or select("#", ...) ~= 0
 		or type(session) ~= "string" or type(action) ~= "string" or #action > 16 or #session > 128
@@ -282,16 +294,26 @@ cleanup:Add(net.NoteHitReport.OnServerEvent:Connect(function(player: Player, pac
 		return
 	end
 	local room = memberships[player]
-	if room and room.scoring and Types.Instrument(room.members[player]) then
+	if room and room.scoring and Types.Instrument(room.members[player]) and type(packet) == "table"
+		and (room.mode == "Soundcheck" or packet.audioOffsetMs == PlayerData.settings(player)) then
 		room.scoring.Report(player, packet)
 	end
 end))
+
+PlayerData.start()
+local function loadPlayer(player: Player)
+	PlayerData.load(player)
+	dirty = true
+end
+cleanup:Add(Players.PlayerAdded:Connect(loadPlayer))
+for _, player in Players:GetPlayers() do task.spawn(loadPlayer, player) end
 
 cleanup:Add(Players.PlayerRemoving:Connect(function(player)
 	creating[player] = nil
 	leave(player)
 	preferences[player] = nil
 	limiter.Remove(player)
+	PlayerData.remove(player)
 end))
 
 local function update(room: Stage.Room, now: number)
@@ -333,6 +355,7 @@ script.Destroying:Once(function()
 	garages.Destroy()
 	arenas.Destroy()
 	limiter.Destroy()
+	PlayerData.Destroy()
 	table.clear(memberships)
 	table.clear(creating)
 	table.clear(offers)

@@ -6,7 +6,7 @@ local LobbyNet = {}
 function LobbyNet.create(): Folder
 	local folder = Instance.new("Folder")
 	folder.Name = "LobbyNet"
-	for _, name in { "Action", "State", "Notice", "NoteHitReport", "Board", "Show", "Difficulty", "Judgement" } do
+	for _, name in { "Action", "State", "Notice", "NoteHitReport", "Board", "Show", "Difficulty", "Judgement", "Calibrate" } do
 		local event = Instance.new("RemoteEvent")
 		event.Name = name
 		event.Parent = folder
@@ -17,6 +17,7 @@ end
 function LobbyNet.connect(root: Folder?)
 	local folder = root or ReplicatedStorage:WaitForChild("LobbyNet")
 	return table.freeze({
+		Calibrate = folder:WaitForChild("Calibrate") :: RemoteEvent,
 		Action = folder:WaitForChild("Action") :: RemoteEvent,
 		State = folder:WaitForChild("State") :: RemoteEvent,
 		Notice = folder:WaitForChild("Notice") :: RemoteEvent,

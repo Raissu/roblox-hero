@@ -6,6 +6,7 @@ local Types = require(Shared.Types.LobbyTypes)
 local Catalog = require(Shared.SongCatalog)
 local Net = require(Shared.Network.LobbyNet)
 local Clock = require(script.Parent.MusicClockService)
+local PlayerData = require(script.Parent.PlayerDataService)
 local ScoreService = require(script.Parent.ScoreService)
 
 export type Room = {
@@ -169,7 +170,13 @@ function StageService.step(room: Room, now: number): boolean
 	end
 	if room.phase == "Playing" and room.scoring then
 		endRound(room)
-		room.board = room.scoring.Snapshot(true)
+		local final = room.scoring.Snapshot(true)
+		room.board = final
+		if room.mode ~= "Soundcheck" then
+			for player, role in room.members do
+				if Types.Instrument(role) then PlayerData.finish(player, final) end
+			end
+		end
 		room.scoring.Destroy()
 		room.scoring = nil
 		room.clock = nil

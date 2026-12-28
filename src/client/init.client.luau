@@ -69,7 +69,11 @@ local function perform(clock: Types.Clock, role: Types.Role, practice: boolean, 
 		mixer.SetStemMissed(stem, missed)
 	end
 	local function startRhythm(active: AudioTypes.Instrument?)
-		return if active then Rhythm.new(scheduler.GetTime, active, localFeedback, song, difficulty, offsets, report, practice) else nil
+		local function calibrate()
+			net.Calibrate:FireServer(clock.id, offsets.audioOffsetMs, offsets.visualOffsetMs)
+		end
+		return if active then Rhythm.new(scheduler.GetTime, active, localFeedback, song, difficulty, offsets, report,
+			if practice then calibrate else nil) else nil
 	end
 	local rhythm = startRhythm(instrument)
 	-- A troca de posto mantém os players e o relógio da faixa.
@@ -142,6 +146,10 @@ local feedback = Feedback.new(net.Judgement)
 local camera: typeof(Camera.new(notifications, {} :: Types.Clock, "", "Guitar"))? = nil
 local songs = SongList.new(notifications, send)
 local function show(view: Types.View)
+	if not current or not view.mode then
+		offsets.audioOffsetMs = view.audioOffsetMs
+		offsets.visualOffsetMs = view.videoOffsetMs
+	end
 	feedback.Update(view)
 	local prior = current
 	if camera and (not view.clock or not prior or not prior.clock or prior.clock.id ~= view.clock.id or prior.role ~= view.role) then

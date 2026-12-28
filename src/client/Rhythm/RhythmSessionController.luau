@@ -22,12 +22,12 @@ function RhythmSessionController.new(
 	difficulty: Types.Difficulty,
 	offsets: Types.OffsetSettings,
 	report: (number, Types.HitJudgement | "Release", number) -> (),
-	practice: boolean
+	calibrate: (() -> ())?
 )
 	local cleanup = Cleanup.new()
 	local chart = Catalog.ChartFor(song, instrument, difficulty)
 	local entries = Engine.new(chart, instrument ~= "Drums", song.hopoDefined)
-	local hud = HighwayHUD.new(entries, offsets, instrument, chart.trackId, difficulty, practice)
+	local hud = HighwayHUD.new(entries, offsets, instrument, chart.trackId, difficulty, calibrate)
 	local running = false
 	hud.SetVisible(false)
 
