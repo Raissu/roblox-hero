@@ -37,6 +37,7 @@ def separate_blocks(sources, frames, cleanup):
     size, hop, batch = 2048, 512, 96
     # Periodic Hann, 75% overlap. Four shifted squared windows sum to 1.5.
     window = np.hanning(size + 1)[:-1].astype("float32")
+    synthesis = window / 1.5
     tail = size - hop
     carry = np.zeros((3, tail, 2), dtype="float32")
     for start in range(-tail, frames, hop * batch):
@@ -63,7 +64,9 @@ def separate_blocks(sources, frames, cleanup):
         # Smooth without borrowing attenuation from neighbouring empty bins.
         middle = mask[:, :, 1:-1]
         middle[:] = np.maximum(middle, (mask[:, :, :-2] + 2 * middle + mask[:, :, 2:]) / 4)
-        cleaned = np.fft.irfft(spec[:3] * mask[:, :, None, :], axis=-1) * window / 1.5
+        spec[:3] *= mask[:, :, None, :]
+        cleaned = np.fft.irfft(spec[:3], axis=-1)
+        cleaned *= synthesis
         result = np.zeros((3, length, 2), dtype="float32")
         result[:, :tail] = carry
         for i in range(count):
