@@ -7,6 +7,8 @@ local Types = require(Shared.Types.RhythmTypes)
 export type Occurrence = {
 	index: number,
 	note: Types.NoteEvent,
+	fretted: boolean,
+	chord: boolean,
 	linked: boolean,
 	slideStart: number?,
 	carryFrom: number?,
@@ -22,10 +24,12 @@ function NoteTrackEngine.new(chart: Types.ChartData, fretted: boolean, hopoDefin
 		local previous = chart.notes[index - 1]
 		local before = chart.notes[index - 2]
 		local after = chart.notes[index + 1]
+		local chord = (previous ~= nil and previous.time == note.time)
+			or (after ~= nil and after.time == note.time)
 		-- Charts antigos não distinguem notas normais de ligados forçados.
 		local linked = fretted and previous ~= nil and previous.lane ~= note.lane
 			and previous.time < note.time and (not before or before.time ~= previous.time)
-			and (not after or after.time ~= note.time)
+			and not chord
 			and (note.kind == "hopo" or (not hopoDefined and note.time - previous.time <= 0.17))
 		if previous and previous.time ~= note.time then
 			prior, group = group, index
@@ -33,7 +37,7 @@ function NoteTrackEngine.new(chart: Types.ChartData, fretted: boolean, hopoDefin
 		-- Só uma casa nova dispara a troca. As demais precisam vir do grupo anterior.
 		local carryFrom: number? = nil
 		local slideStart: number? = nil
-		if fretted and group > 1 and (index > group or (after and after.time == note.time)) then
+		if fretted and group > 1 and chord then
 			for i = prior, group - 1 do
 				if chart.notes[i].lane == note.lane then carryFrom = i end
 			end
@@ -41,6 +45,7 @@ function NoteTrackEngine.new(chart: Types.ChartData, fretted: boolean, hopoDefin
 		end
 		entries[index] = {
 			index = index, note = note, linked = linked, status = "Pending",
+			fretted = fretted, chord = chord,
 			slideStart = slideStart, carryFrom = carryFrom, missedAt = nil,
 		}
 	end
