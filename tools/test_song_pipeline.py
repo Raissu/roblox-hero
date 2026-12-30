@@ -1,4 +1,5 @@
 """Offline tests. All files and asset IDs are isolated from the game catalog."""
+import json
 import tempfile
 import unittest
 import wave
@@ -119,15 +120,14 @@ class PipelineTest(unittest.TestCase):
                 "-t", "1", "-c:a", "libopus", mix)
         return mix
 
-    def demucs_stub(self, names, fast=False):
+    def demucs_stub(self, names, shifts="2", overlap="0.25"):
         real_run = cli.subprocess.run
 
         def run(command, **kwargs):
             if command[:3] != [cli.sys.executable, "-m", "demucs"]:
                 return real_run(command, **kwargs)
             self.assertEqual(command[3:13], ["-n", "htdemucs_6s", "--shifts",
-                                             "2" if fast else "4", "--overlap",
-                                             "0.25" if fast else "0.5", "--float32",
+                                             shifts, "--overlap", overlap, "--float32",
                                              "--clip-mode", "none", "-o"])
             audio = Path(command[-1])
             output = Path(command[-2]) / "htdemucs_6s" / audio.stem
@@ -156,16 +156,30 @@ class PipelineTest(unittest.TestCase):
             module = (self.catalog / "audio-teste.luau").read_text(encoding="utf-8")
             for key in ("Vocals", "Backing"):
                 self.assertIn(f'{key} = "rbxassetid://101973932132693"', module)
-            cli.prepare(self.root, "novo-id")
+            with patch.object(cli, "decode", side_effect=AssertionError("WAV já pronto")):
+                cli.prepare(self.root, "novo-id")
             self.assertFalse((uploads / "novo-id_backing.mp3").exists())
             with self.assertRaisesRegex(ValueError, "Perfil diferente"):
-                cli.prepare(self.root, "perfil", fast=True)
+                cli.prepare(self.root, "perfil", profile="fast")
             mix.write_bytes(b"outra mixagem")
             with self.assertRaisesRegex(ValueError, "Mixagem alterada"):
                 cli.prepare(self.root, "audio-teste", resume=True)
             mix.write_bytes(original)
             (self.root / cli.SINGLE_MARKER).write_text(mix.name, encoding="utf-8")
             self.assertEqual(cli.prepare(self.root, "audio-teste", resume=True), 1000)
+
+    def test_high_quality_and_legacy_profiles(self):
+        self.make_mix()
+        with self.demucs_stub(dsp.REFERENCES, "4", "0.5"):
+            cli.prepare(self.root, "hq", profile="high-quality")
+        marker = self.root / cli.SINGLE_MARKER
+        info = json.loads(marker.read_text(encoding="utf-8"))
+        self.assertEqual(info.pop("profile"), "high-quality")
+        for old_fast, profile in [(False, "high-quality"), (True, "balanced")]:
+            marker.write_text(json.dumps(dict(info, fast=old_fast)), encoding="utf-8")
+            cli.prepare(self.root, profile, profile=profile)
+            with self.assertRaisesRegex(ValueError, "Perfil diferente"):
+                cli.prepare(self.root, "outro", profile="fast")
 
     def test_incomplete_demucs_does_not_publish(self):
         self.make_mix()
@@ -177,10 +191,10 @@ class PipelineTest(unittest.TestCase):
 
     def test_single_track_without_pause(self):
         self.make_mix()
-        with self.demucs_stub(["guitar", "bass", "drums"], fast=True), patch(
+        with self.demucs_stub(["guitar", "bass", "drums"], shifts="1"), patch(
             "builtins.input", side_effect=["11", "22", "33"]
         ) as ids:
-            cli.add(self.root, None, False, False, fast=True, cleanup=False)
+            cli.add(self.root, None, False, False, profile="fast", cleanup=False)
         self.assertEqual([call.args[0].split()[0] for call in ids.call_args_list],
                          ["Guitar", "Bass", "Drums"])
         module = (self.catalog / "audio-teste.luau").read_text(encoding="utf-8")

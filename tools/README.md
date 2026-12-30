@@ -29,20 +29,31 @@ python tools/add_song.py
 
 | Pacote | Etapa A | IDs pedidos na Etapa B |
 | --- | --- | --- |
-| Single Track, só a mixagem `song.ogg`, `song.opus`, `song.mp3` ou outro formato aceito | Demucs com `htdemucs_6s`, 4 deslocamentos e 50% de sobreposição, seguido de limpeza e conversão para 3 MP3 | Guitar, Bass e Drums |
+| Single Track, só a mixagem `song.ogg`, `song.opus`, `song.mp3` ou outro formato aceito | Demucs com `htdemucs_6s`, limpeza e conversão para 3 MP3 | Guitar, Bass e Drums |
 | Multitrack, com instrumentos separados | Conversão direta para 4 MP3, sem Demucs | Guitar, Bass, Drums e Backing |
 
 No **Single Track**, o assistente preserva a mixagem original e salva `guitar.wav`, `bass.wav` e `drums.wav` ao lado dela. Não gera MP3 de Backing. Os campos Backing e Vocals recebem automaticamente o ID silencioso `rbxassetid://101973932132693`. A separação pode levar alguns minutos e deixar resíduos de outros instrumentos ou voz. Ouça os três MP3 antes do upload.
 
 ### Qualidade e tempo de processamento
 
-Use o comando padrão para priorizar qualidade. Se houver canais originais separados, prefira esses arquivos. Quando só houver uma mixagem, use a fonte de melhor qualidade disponível e evite convertê-la para MP3 antes de importar.
+O padrão equilibra tempo e qualidade. Prefira os canais originais separados quando disponíveis. Se só houver uma mixagem, evite convertê-la para MP3 antes de importar.
 
 | Comando | Quando usar |
 | --- | --- |
-| `python tools/add_song.py --prepare-only` | Preparar e ouvir os arquivos antes de solicitar IDs. |
-| `python tools/add_song.py --fast --prepare-only` | Reduzir o tempo de inferência com 2 deslocamentos e 25% de sobreposição. A limpeza continua ativa. |
-| `python tools/add_song.py --no-cleanup --prepare-only` | Comparar a saída sem a redução espectral se pratos, caudas ou harmônicos parecerem apagados. Pode combinar com `--fast`. |
+| `python tools/add_song.py --prepare-only` | Uso diário com 2 deslocamentos e 25% de sobreposição. |
+| `python tools/add_song.py --fast --prepare-only` | Prévia rápida com 1 deslocamento e 25% de sobreposição. |
+| `python tools/add_song.py --high-quality --prepare-only` | Testar trechos difíceis com o padrão anterior de 4 deslocamentos e 50% de sobreposição. |
+| `python tools/add_song.py --no-cleanup --prepare-only` | Desativar a limpeza em qualquer perfil se pratos, caudas ou harmônicos parecerem apagados. |
+
+Remova `--prepare-only` para seguir direto ao pedido de IDs. O terminal mostra o tempo do Demucs, da limpeza e da conversão com validação. Mais deslocamentos repetem a inferência e maior sobreposição aumenta o número de janelas. A limpeza permanece ativa por padrão.
+
+O Demucs usa CUDA automaticamente quando o PyTorch a disponibiliza. Para conferir no mesmo Python do conversor, execute
+
+```powershell
+python -c "import torch; print(torch.__version__, torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU')"
+```
+
+Para reutilizar WAVs de versões anteriores com perfil registrado, use `--high-quality` para o antigo padrão ou o comando sem opção de qualidade para o antigo `--fast`. Repita `--no-cleanup` se tiver usado essa opção. Se já tem os MP3, basta usar `--resume`.
 
 A separação usa WAV em ponto flutuante a 44,1 kHz. A limpeza reduz em até cerca de 6 dB o ganho de regiões do espectro dominadas por outros canais, inclusive voz. Usa a mesma máscara nos dois lados do estéreo. Instrumentos que compartilham frequências podem perder detalhe. Os canais de voz, piano e outros servem de referência e não são adicionados à mixagem final.
 
