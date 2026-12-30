@@ -32,14 +32,14 @@ function InputJudge.new(
 	local down: { [number]: Enum.KeyCode } = {}
 	local started = false
 	local first = 1
-	local lastHit = 0
+	local canPull = false
 	local window = Config.GoodMs / 1000
 	local anchors: { [number]: number } = {}
 	local holds: { [number]: Engine.Occurrence } = {}
 
 	local function reset()
 		first = 1
-		lastHit = 0
+		canPull = false
 		started = false
 		table.clear(holds)
 		table.clear(anchors)
@@ -61,7 +61,7 @@ function InputJudge.new(
 		Engine.finish(entry, if early then "Missed" else "Hit", retire)
 		report(entry.index, "Release", now)
 		if early then
-			lastHit = 0
+			canPull = false
 			feedback("Miss", note.lane)
 		end
 	end
@@ -80,7 +80,7 @@ function InputJudge.new(
 				break
 			end
 			if entry.status == "Pending" then
-				lastHit = 0
+				canPull = false
 				if started then
 					Engine.finish(entry, "Missed", retire, entry.note.time + window + offsets.audioOffsetMs / 1000)
 					feedback("Miss", entry.note.lane)
@@ -98,7 +98,7 @@ function InputJudge.new(
 		local note = closest.note
 		local lane = note.lane
 		local best = math.abs(note.time - now)
-		lastHit = closest.index
+		canPull = closest.fretted and not closest.chord
 		anchors[lane] = closest.index
 		local hit: Types.HitJudgement = if best * 1000 <= Config.PerfectMs + 0.001 then "Perfect" else "Good"
 		if note.duration > 0 then
@@ -118,44 +118,47 @@ function InputJudge.new(
 		return 0
 	end
 
-	-- Apenas a próxima nota ligada pode ser resolvida por um pull-off.
-	local function pullTarget(from: number, to: number): Engine.Occurrence?
-		local previous = entries[lastHit]
-		local target = entries[lastHit + 1]
-		if previous and previous.note.lane == from and from > to and target
-			and target.linked and target.status == "Pending" and target.note.lane == to then
-			return target
+	-- A âncora pertence à mão, não a um índice do chart. Não pule notas pendentes.
+	local function nextPending(): Engine.Occurrence?
+		for i = first, #entries do
+			if entries[i].status == "Pending" then return entries[i] end
 		end
 		return nil
 	end
 
-	local function preparingAnchor(lane: number, now: number): boolean
-		if pullTarget(highest(), lane) then return true end
-		-- A âncora pode chegar antes da primeira palhetada da sequência.
-		for i = first, #entries do
-			local entry = entries[i]
-			if entry.note.time > now + window then break end
-			if entry.status == "Pending" then
-				local target = entries[i + 1]
-				return entry.note.lane > lane and target ~= nil and target.linked
-					and target.note.lane == lane
-			end
+	local function pull(lane: number, now: number)
+		if not canPull or lane == 0 then return end
+		local target = nextPending()
+		if not target or not target.linked or target.note.lane ~= lane
+			or math.abs(target.note.time - now) > window then return end
+		local previous = entries[target.index - 1]
+		if previous.status == "Hit" or previous.status == "Holding" then
+			hit(target, now)
 		end
-		return false
 	end
 
 	local function press(lane: number, now: number)
+		local top = highest()
+		local pending = nextPending()
 		local closest: Engine.Occurrence? = nil
 		local best = math.huge
 		for i = first, #entries do
 			local entry = entries[i]
 			if entry.note.time > now + window then break end
-			if entry.status == "Pending" and entry.note.lane == lane then
+			if entry.status == "Pending" and entry.note.lane == lane
+				and (not entry.fretted or entry.chord or lane == top) then
 				local delta = math.abs(entry.note.time - now)
 				if delta < best then
 					closest = entry
 					best = delta
 				end
+			end
+		end
+		-- Uma âncora preparada sob uma casa mais alta não ataca uma nota futura.
+		if pending and pending.fretted and (not closest or not closest.chord) then
+			if lane < top then return end
+			if pending.note.lane > lane and (not closest or pending.note.time >= now) then
+				return
 			end
 		end
 		if closest then
@@ -171,14 +174,15 @@ function InputJudge.new(
 					end
 				end
 			end
-		elseif not preparingAnchor(lane, now) then
-			lastHit = 0
+		else
+			canPull = false
 			report(0, "Miss", now)
 			feedback("Miss", lane)
 		end
 	end
 
 	local function release(lane: number, allowPull: boolean)
+		local wasHighest = highest() == lane
 		down[lane] = nil
 		anchors[lane] = nil
 		highlight(lane, false)
@@ -194,15 +198,14 @@ function InputJudge.new(
 					blocked = true
 				end
 			end
-			local target = if allowPull then pullTarget(lane, targetLane) else nil
-			if target and not blocked and math.abs(target.note.time - now) <= window then
-				hit(target, now)
+			if allowPull and wasHighest and not blocked then
+				pull(targetLane, now)
 			end
 		end
 	end
 
-	cleanup:Add(Input.InputBegan:Connect(function(input, processed)
-		local lane = lanes[input.KeyCode]
+	local function keyDown(key: Enum.KeyCode, processed: boolean)
+		local lane = lanes[key]
 		if processed or not lane or down[lane] or Input:GetFocusedTextBox() then
 			return
 		end
@@ -210,24 +213,34 @@ function InputJudge.new(
 		if not clock or clock < 0 then
 			return
 		end
-		down[lane] = input.KeyCode
+		down[lane] = key
 		highlight(lane, true)
 		press(lane, advance(clock))
-	end))
-	cleanup:Add(Input.InputEnded:Connect(function(input, processed)
-		local lane = lanes[input.KeyCode]
-		if lane and down[lane] == input.KeyCode then
+	end
+
+	local function keyUp(key: Enum.KeyCode, processed: boolean)
+		local lane = lanes[key]
+		if lane and down[lane] == key then
 			release(lane, not processed and not Input:GetFocusedTextBox())
 		end
+	end
+
+	cleanup:Add(Input.InputBegan:Connect(function(input, processed)
+		keyDown(input.KeyCode, processed)
+	end))
+	cleanup:Add(Input.InputEnded:Connect(function(input, processed)
+		keyUp(input.KeyCode, processed)
 	end))
 	cleanup:Add(Input.WindowFocusReleased:Connect(function()
-		lastHit = 0
+		canPull = false
 		for lane in down do
 			release(lane, false)
 		end
 	end))
 
 	return table.freeze({
+		KeyDown = keyDown,
+		KeyUp = keyUp,
 		Advance = advance,
 		Reset = reset,
 		Destroy = function()
